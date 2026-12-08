@@ -1253,6 +1253,30 @@
    "side": false,
    "palettes": 1,
    "fw_index": 16
+  },
+  {
+   "code": "M18",
+   "name": "moto_cockpit",
+   "mode": 0,
+   "series": "M",
+   "group": "地图导航",
+   "order": 18,
+   "desc": "座舱地图大车速",
+   "side": false,
+   "palettes": 1,
+   "fw_index": 17
+  },
+  {
+   "code": "C72",
+   "name": "car_cockpit",
+   "mode": 2,
+   "series": "C",
+   "group": "导航地图",
+   "order": 72,
+   "desc": "座舱地图大车速",
+   "side": false,
+   "palettes": 1,
+   "fw_index": 71
   }
  ]
 }

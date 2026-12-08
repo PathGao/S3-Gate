@@ -149,6 +149,7 @@ gen font_sw_47 47 4 "$T/S3GateWide-500.ttf" --symbols "0123456789"
 gen font_rjb_36 36 4 "$T/Rajdhani-Bold.ttf" --symbols "0123456789-:%°Ckm"
 gen font_rjb_28 28 4 "$T/Rajdhani-Bold.ttf" --symbols "ABCDEFGHIMNOPRSTUW-"
 gen font_smd_198 198 4 "$T/S3GateSansMd.ttf" --symbols "0123456789-"
+gen font_smd_88 88 4 "$T/S3GateSansMd.ttf" --symbols "0123456789-"   # cockpit 车速
 # car_bluerpm、car_pointer。Oxanium-Regular 由 Oxanium[wght].ttf 切 wght=400
 gen font_mb_128 128 4 "$B" --symbols "0123456789-PRND"
 # car_park 大号档位（字高约 106）

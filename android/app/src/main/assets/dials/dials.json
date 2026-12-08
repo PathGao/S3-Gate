@@ -16,6 +16,9 @@
     {"mode": 0, "index": 12, "name": "lightmap", "palettes": 1, "side": false, "code": "M05", "desc": "浅色地图导航", "order": 5, "group": "地图导航"},
     {"mode": 0, "index": 13, "name": "gps", "palettes": 1, "side": false, "code": "M08", "desc": "深色 GPS 车速大字", "order": 8, "group": "车速大字"},
     {"mode": 0, "index": 14, "name": "music", "palettes": 1, "side": true, "code": "M15", "desc": "音乐（侧页）", "order": 15, "group": "侧页"},
+    {"mode": 0, "index": 15, "name": "ringmap", "palettes": 1, "side": false, "code": "M16", "desc": "环圈地图导航", "order": 16, "group": "地图导航"},
+    {"mode": 0, "index": 16, "name": "hud", "palettes": 1, "side": false, "code": "M17", "desc": "科幻 HUD 车速+G 值", "order": 17, "group": "车速大字"},
+    {"mode": 0, "index": 17, "name": "cockpit", "palettes": 1, "side": false, "code": "M18", "desc": "座舱地图大车速", "order": 18, "group": "地图导航"},
     {"mode": 1, "index": 0, "name": "grid", "palettes": 2, "side": false, "code": "B01", "desc": "白天八格数据", "order": 1, "group": "数据格"},
     {"mode": 1, "index": 1, "name": "cards", "palettes": 1, "side": false, "code": "B02", "desc": "夜间八格数据", "order": 2, "group": "数据格"},
     {"mode": 1, "index": 2, "name": "turn", "palettes": 2, "side": false, "code": "B03", "desc": "转向卡+地图", "order": 3, "group": "地图导航"},
@@ -95,6 +98,7 @@
     {"mode": 2, "index": 67, "name": "camo", "palettes": 2, "side": false, "code": "C64", "desc": "橙蓝撞色色块", "order": 64, "group": "插画"},
     {"mode": 2, "index": 68, "name": "spectrum", "palettes": 1, "side": false, "code": "C44", "desc": "数字时钟+频谱柱", "order": 44, "group": "时钟"},
     {"mode": 2, "index": 69, "name": "waveclock", "palettes": 1, "side": false, "code": "C45", "desc": "数字时钟+横波形", "order": 45, "group": "时钟"},
-    {"mode": 2, "index": 70, "name": "junction", "palettes": 4, "side": false, "code": "C59", "desc": "2.5D 路口导航", "order": 59, "group": "导航地图"}
+    {"mode": 2, "index": 70, "name": "junction", "palettes": 4, "side": false, "code": "C59", "desc": "2.5D 路口导航", "order": 59, "group": "导航地图"},
+    {"mode": 2, "index": 71, "name": "cockpit", "palettes": 1, "side": false, "code": "C72", "desc": "座舱地图大车速", "order": 72, "group": "导航地图"}
   ]
 }

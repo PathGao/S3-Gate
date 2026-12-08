@@ -18,6 +18,7 @@ extern const dial_t dial_moto_lightmap;
 extern const dial_t dial_moto_gps;
 extern const dial_t dial_moto_ringmap;
 extern const dial_t dial_moto_hud;
+extern const dial_t dial_moto_cockpit, dial_car_cockpit;
 static const dial_t *const moto[] = {
     &dial_moto_pixel,
     &dial_moto_weather,
@@ -36,6 +37,7 @@ static const dial_t *const moto[] = {
     &dial_moto_music,
     &dial_moto_ringmap,   // 加在表尾：已存的表盘列表按注册序号记，中间插会错位
     &dial_moto_hud,
+    &dial_moto_cockpit,
 };
 
 extern const dial_t dial_bike_grid, dial_bike_cards, dial_bike_turn, dial_bike_trip;
@@ -193,6 +195,7 @@ static const dial_t *const car[] = {
     &dial_car_spectrum,
     &dial_car_waveclock,
     &dial_car_junction,
+    &dial_car_cockpit,
 };
 
 #define N(a) (int)(sizeof(a) / sizeof(a[0]))

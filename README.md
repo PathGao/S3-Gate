@@ -24,7 +24,7 @@
 
 ## 功能
 
-三种模式同一时刻只开一种，在仪表菜单或 App 里切换。App 里列出的表盘有摩托 15 个、自行车 9 个、汽车 71 个（含侧页，清单见 [dials.json](android/app/src/main/assets/dials/dials.json)）。标为 Beta 的表盘上有项目还没有数据来源，默认不显示，可以在 App 里打开。
+三种模式同一时刻只开一种，在仪表菜单或 App 里切换。App 里列出的表盘有摩托 17 个、自行车 9 个、汽车 71 个（含侧页，清单见 [dials.json](android/app/src/main/assets/dials/dials.json)）。标为 Beta 的表盘上有项目还没有数据来源，默认不显示，可以在 App 里打开。
 
 ### 摩托
 

@@ -342,6 +342,8 @@ static const scene_t moto[] = {
     {"uturn_UR150", NAV('U', 150, 180, 18)},
     {"ring_R150", {NAVX('R', 150, 0, 26), .nav_ring = 1, .nav_ring_has_exit = true, .nav_ring_exit = 90}},
     {"arrive", NAV('A', 0, 0, 0)},
+    // cockpit 用：照参考图的状态（右转 1.2 km、88 km/h、电量 78%），带行程
+    {"cockpit_ref", {NAVX('R', 1200, 0, 88), TRIP(12300, 1925, 4, 20000), .sys_batt = true, .sys_batt_pct = 78, .pos_ok = true, .pos_frame = 1}, .dial = "cockpit", .demo_route = true},
     {"stale", {.phone_connected = true, .phone_msg_ms = NOW - 8000, .nav_active = true, .nav_dir = 'L',
                .nav_dist_m = 210, .speed_kmh = 33, .speed_src = SPD_PHONE}},
     // 导航附加：车道、测速牌、路名、行程行、红绿灯、行程环（远处转弯，环是行程进度 + 路况）
@@ -628,6 +630,10 @@ static const scene_t car[] = {
     // junction 用：左转 559 m，带行程
     {"nav_L559", {CAR_CRUISE, .fuel_pct = 89, .phone_connected = true, .phone_msg_ms = NOW, .nav_active = true, .nav_dir = 'L',
                   .nav_dist_m = 559, .light_dist_m = -1, TRIP(3200, 1542, 2, 9000)}, .dial = "junction", .img = {"中山北路"}},
+    // cockpit 用：照参考图的状态（右转 1.2 km、88 km/h、油量 78%、续航 426 km、D 档）
+    {"cockpit_ref", {CAR_CRUISE, .fuel_pct = 78, .has_range = true, .range_km = 426, .gear = 'D', .phone_connected = true,
+                     .phone_msg_ms = NOW, .nav_active = true, .nav_dir = 'R', .nav_dist_m = 1200, .light_dist_m = -1,
+                     TRIP(12300, 1925, 4, 20000), .pos_ok = true, .pos_frame = 1}, .dial = "cockpit", .demo_route = true},
     // 专用场景：只给指定表盘渲染（cruise 同状态，改油量或时间）
     {"cruise_fuel34", {CAR_CRUISE, .fuel_pct = 34}, .dial = "fuelring"},
     {"dualscale_odo", {CAR_CRUISE, .fuel_pct = 89, .has_odo = true, .odo_km = 12345.6f}, .dial = "dualscale"},   // 总里程 PID 0xA6

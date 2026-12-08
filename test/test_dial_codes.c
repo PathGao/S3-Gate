@@ -26,7 +26,7 @@ static int find(int mode, const char *want)
 static void test_main_order(void)
 {
     static const char sid[3] = {'M', 'B', 'C'};
-    static const int count[3] = {15, 9, 70};   // 摩托 17 个里两个侧页（M14、M15）；汽车 71 个里 C58 并进了 C59（hidden）
+    static const int count[3] = {16, 9, 71};   // 摩托 18 个里两个侧页（M14、M15）；汽车 72 个里 C58 并进了 C59（hidden）
     for (int m = 0; m < 3; m++) {
         CHECK_EQ(dial_main_count(m), count[m]);
         for (int p = 0; p < dial_main_count(m); p++) {
@@ -40,7 +40,7 @@ static void test_main_order(void)
         CHECK_EQ(dial_main_at(m, -1), -1);
         CHECK_EQ(dial_main_at(m, count[m]), -1);
     }
-    // 汽车 C21：选择页顶部「21 / 70」
+    // 汽车 C21：选择页顶部「21 / 71」
     int c21 = find(2, "C21");
     CHECK(c21 >= 0);
     CHECK_EQ(dial_main_pos(2, c21) + 1, 21);
@@ -52,16 +52,16 @@ static void test_main_order(void)
 
 static void test_ring(void)
 {
-    // 汽车：左滑（+1）C01 → C02，右滑（-1）C01 → C71（绕回）
+    // 汽车：左滑（+1）C01 → C02，右滑（-1）C01 → C72（绕回）
     CHECK(strcmp(code(2, dial_ring_step(2, find(2, "C01"), 1)), "C02") == 0);
-    CHECK(strcmp(code(2, dial_ring_step(2, find(2, "C01"), -1)), "C71") == 0);
+    CHECK(strcmp(code(2, dial_ring_step(2, find(2, "C01"), -1)), "C72") == 0);
     CHECK(strcmp(code(2, dial_ring_step(2, find(2, "C20"), 1)), "C21") == 0);
-    // 摩托：M01 左滑到天气、右滑到音乐（和改之前一样），天气再左滑 M02，音乐再右滑到最后一个主表盘 M17
+    // 摩托：M01 左滑到天气、右滑到音乐（和改之前一样），天气再左滑 M02，音乐再右滑到最后一个主表盘 M18
     CHECK(strcmp(code(0, dial_ring_step(0, find(0, "M01"), 1)), "M14") == 0);
     CHECK(strcmp(code(0, dial_ring_step(0, find(0, "M01"), -1)), "M15") == 0);
     CHECK(strcmp(code(0, dial_ring_step(0, find(0, "M14"), 1)), "M02") == 0);
     CHECK(strcmp(code(0, dial_ring_step(0, find(0, "M14"), -1)), "M01") == 0);
-    CHECK(strcmp(code(0, dial_ring_step(0, find(0, "M15"), -1)), "M17") == 0);
+    CHECK(strcmp(code(0, dial_ring_step(0, find(0, "M15"), -1)), "M18") == 0);
     // 一圈走完每个表盘恰好一次
     for (int m = 0; m < 3; m++) {
         int n = 0, d = dial_main_at(m, 0), start = d;

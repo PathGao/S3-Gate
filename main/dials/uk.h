@@ -105,6 +105,7 @@ LV_FONT_DECLARE(font_sw_47);   // S3GateWide-500 47，0-9：「6」34×34（radi
 LV_FONT_DECLARE(font_rjb_36);  // Rajdhani Bold 36，0-9 - : % ° C k m：数字高 23（infinity 读数）
 LV_FONT_DECLARE(font_rjb_28);  // Rajdhani Bold 28，A B C D E F G H I M N O P R S T U W -：大写高 18（infinity 标签、星期）
 LV_FONT_DECLARE(font_smd_198); // S3GateSansMd 198，0-9 -：数字高 142–144（limit 车速）
+LV_FONT_DECLARE(font_smd_88);  // S3GateSansMd 88，0-9 -：cockpit 车速
 LV_FONT_DECLARE(font_mb_128);  // Montserrat Bold 128，0-9 -：数字高 91–93（bluerpm 车速）
 LV_FONT_DECLARE(font_lato_60d); // Lato Regular 60，0-9 . k m -：数字高 43（pointer 车速，比 font_lato_60 多「-」）
 LV_FONT_DECLARE(font_ox4_31);  // Oxanium 400 31，0-9 : -：数字高 21（pointer 时间）
