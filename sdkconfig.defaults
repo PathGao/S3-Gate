@@ -66,3 +66,7 @@ CONFIG_BOOTLOADER_COMPILER_OPTIMIZATION_PERF=y
 # 最低不能设 40：S3 的 flash/PSRAM 时钟和 CPU 同源，降到晶振 40 MHz 时要切低速模式，我们代码在 PSRAM 里跑。
 # 推送、LVGL 干活时各持一把 CPU_FREQ_MAX 锁（disp.c）
 CONFIG_PM_ENABLE=y
+
+# 任务看门狗超时就重启（默认只打日志）。盯两个核的空闲任务和画屏任务（disp.c lvgl_task），超时 5 秒。
+# 画屏卡住时屏幕会定在最后一帧、连「数据中断」都画不出，骑行中宁可重启几秒再自动重连。
+CONFIG_ESP_TASK_WDT_PANIC=y

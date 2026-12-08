@@ -14,6 +14,7 @@
 #include "esp_log.h"
 #include "esp_check.h"
 #include "esp_pm.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -521,10 +522,14 @@ static void set_drawing(bool on)
     }
 }
 
+// 画屏任务登记到任务看门狗：一圈最多 50 ms，5 秒没喂（卡在锁上或某一帧里）就整机重启。
+// 不重启的话屏幕会定在最后一帧，「数据中断」提示也是这个任务画的，同样出不来。
 static void lvgl_task(void *arg)
 {
     bool drawing = true;
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
     for (;;) {
+        esp_task_wdt_reset();
         uint32_t ms = 5;
         if (disp_lock(-1)) {
             bool on = atomic_load(&s_on);
