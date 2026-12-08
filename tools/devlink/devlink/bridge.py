@@ -329,13 +329,13 @@ class Bridge:
         if sid is not None:
             return self._session(dev, sid)
         if fw:
-            s = self.db.execute(
-                "SELECT sid FROM ota_sessions WHERE dev=? AND substr(fw, 1, 16)=? AND COALESCE(last_state, '') "
-                "NOT IN ('valid', 'rolled_back', 'abort', 'reject') ORDER BY sid DESC LIMIT 1",
-                (dev, fw[:16]),
-            ).fetchone()
-            if s:
-                return s
+            for s in self.db.execute(
+                "SELECT sid, fw FROM ota_sessions WHERE dev=? AND COALESCE(last_state, '') "
+                "NOT IN ('valid', 'rolled_back', 'abort', 'reject') ORDER BY sid DESC",
+                (dev,),
+            ):
+                if coredump.fw_match(fw, s["fw"]):
+                    return s
         return self.db.execute(
             "SELECT sid FROM ota_sessions WHERE dev=? AND last_state IN ('ready','applied') ORDER BY sid DESC LIMIT 1", (dev,)
         ).fetchone()
@@ -357,9 +357,9 @@ class Bridge:
         explicit = bool(j.get("rollback")) or j.get("ota_state") in ("rolled_back", "aborted")
         open_states = ("sent", "recv", "retry", "ready", "applied", "selftest_err") if sid is not None \
             else ("ready", "applied", "selftest_err")
-        inferred = bool(sess and sess["last_state"] in open_states and sess["fw"] and fw and fw[:16] != sess["fw"][:16])
+        inferred = bool(sess and sess["last_state"] in open_states and sess["fw"] and fw and not coredump.fw_match(fw, sess["fw"]))
         if not (explicit or inferred):
-            if sess and sid is not None and fw and sess["fw"] and fw[:16] == sess["fw"][:16] \
+            if sess and sid is not None and coredump.fw_match(fw, sess["fw"]) \
                     and sess["last_state"] in ("sent", "recv", "retry", "ready"):
                 self.db.execute("UPDATE ota_sessions SET last_state='applied', last_ts=? WHERE sid=?", (ts, sess["sid"]))
             return
@@ -487,6 +487,11 @@ class Bridge:
             return
         rows = self.db.execute("SELECT off, data FROM core_chunks WHERE dev=? ORDER BY off", (dev,)).fetchall()
         buf, missing = self._assemble(rows, total, 0)
+        # CORE_END 的 fw 是上传时正在跑的固件，OTA 刚换过就不是崩溃时那个；转储里自带崩溃时的 sha，读得到就用它
+        dfw = coredump.dump_fw(buf)
+        if dfw and fw and not coredump.fw_match(dfw, fw):
+            log(f"{dev} 转储来自 fw {dfw}，上传时运行的是 {fw}：按转储里的找 ELF")
+        fw = dfw or fw
         path = self.cfg.core_dir / f"{dev}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(ts))}.core"
         path.write_bytes(buf)
         self.db.execute("DELETE FROM core_chunks WHERE dev=?", (dev,))

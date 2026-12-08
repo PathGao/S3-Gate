@@ -1,4 +1,4 @@
-"""崩溃转储解析：按 fw（ELF sha256 前 16 位）找已登记的 ELF，调 ESP-IDF 的 esp_coredump。
+"""崩溃转储解析：按 fw（ELF sha256 的十六进制前缀，优先用转储里自带的）找已登记的 ELF，调 ESP-IDF 的 esp_coredump。
 
 转储文件是 coredump 分区里的原始数据（ESP-IDF 5.5 core_dump_flash.c 的格式：24 字节头 + ELF + CRC32），
 按 esp_coredump 的 raw 格式交给它。
@@ -14,6 +14,7 @@ import hashlib
 import os
 import re
 import sqlite3
+import struct
 import subprocess
 from pathlib import Path
 
@@ -57,12 +58,52 @@ def find_gdb(cfg: Config) -> Path | None:
     return Path(hits[-1]) if hits else None
 
 
+FW_MIN = 8  # 固件报的 fw 是 esp_app_get_elf_sha256_str()：CONFIG_APP_RETRIEVE_LEN_ELF_SHA 个十六进制字符（默认 9）
+
+
+def fw_match(a: str | None, b: str | None) -> bool:
+    """两个 fw（ELF sha256 的十六进制前缀，长短不一：固件报 9 位，Mac 端登记 16 位）按较短的那个比前缀。"""
+    if not a or not b:
+        return False
+    n = min(len(a), len(b))
+    return n >= FW_MIN and a[:n].lower() == b[:n].lower()
+
+
+def dump_fw(image: bytes) -> str | None:
+    """从 coredump 分区数据（24 字节头 + ELF + 校验）的 ESP_CORE_DUMP_INFO 注释里读崩溃时那个固件的 ELF sha
+    （ESP-IDF core_dump_elf.c：desc = version u32 + sha 十六进制字符串，NUL 补齐）。读不到返回 None。
+    只在 Mac 上读：固件开机路径上不解析转储（解析坏转储会崩，2026-12-08 实机遇到）。"""
+    try:
+        elf = image[24:]
+        if elf[:4] != b"\x7fELF" or elf[4] != 1 or elf[5] != 1:   # 只认 ELF32 小端（Xtensa）
+            return None
+        phoff, = struct.unpack_from("<I", elf, 28)
+        phentsize, phnum = struct.unpack_from("<HH", elf, 42)
+        for i in range(phnum):
+            p_type, p_off, _, _, p_filesz = struct.unpack_from("<5I", elf, phoff + i * phentsize)
+            if p_type != 4:   # PT_NOTE
+                continue
+            pos, end = p_off, p_off + p_filesz
+            while pos + 12 <= end:
+                namesz, descsz, n_type = struct.unpack_from("<3I", elf, pos)
+                name_at = pos + 12
+                desc_at = name_at + ((namesz + 3) & ~3)
+                name = elf[name_at:name_at + namesz].rstrip(b"\0")
+                if name == b"ESP_CORE_DUMP_INFO" and n_type == 8266 and descsz > 4:
+                    sha = elf[desc_at + 4:desc_at + descsz].split(b"\0", 1)[0].decode("ascii")
+                    return sha.lower() if len(sha) >= FW_MIN and all(c in "0123456789abcdefABCDEF" for c in sha) else None
+                pos = desc_at + ((descsz + 3) & ~3)
+    except (struct.error, IndexError, UnicodeDecodeError):
+        return None
+    return None
+
+
 def lookup_elf(conn: sqlite3.Connection, fw: str) -> Path | None:
     if not fw:
         return None
-    row = conn.execute("SELECT path FROM elfs WHERE sha16=?", (fw[:16].lower(),)).fetchone()
-    if row and Path(row[0]).exists():
-        return Path(row[0])
+    for sha16, path in conn.execute("SELECT sha16, path FROM elfs ORDER BY reg_ts DESC"):
+        if fw_match(fw, sha16) and Path(path).exists():
+            return Path(path)
     return None
 
 

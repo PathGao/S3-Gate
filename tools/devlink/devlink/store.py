@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS coredumps(
 CREATE TABLE IF NOT EXISTS app_state(
   id INTEGER PRIMARY KEY, dev TEXT, rx_ts REAL, online INTEGER, ble INTEGER, t INTEGER, json TEXT
 );
--- push_ota 登记的 ELF，sha16 = ELF 文件 sha256 前 16 位（和 METRIC/CORE_END 的 fw 一致）
+-- push_ota 登记的 ELF，sha16 = ELF 文件 sha256 前 16 位。固件报的 fw 只有前 9 位（CONFIG_APP_RETRIEVE_LEN_ELF_SHA），按较短的比前缀（coredump.fw_match）
 CREATE TABLE IF NOT EXISTS elfs(
   sha16 TEXT PRIMARY KEY, elf_sha256 TEXT, path TEXT, bin_sha256 TEXT, src TEXT, reg_ts REAL
 );
