@@ -150,7 +150,7 @@ LVGL（核 1）                         推送任务（核 0）
 
 ## 构建
 
-`tools/idf.sh` 包一层 `idf.py`，借用 DivelinkOS 已装的 ESP-IDF 5.5.2。分区（`partitions.csv`）：ota_0、ota_1 各 8MB，otadata，coredump 256KB，storage 8MB（没人用），剩下约 7.6MB 暂不用。OTA 和回滚见 [devlink.md](devlink.md) 第 4 节。
+`tools/idf.sh` 包一层 `idf.py`，借用 DivelinkOS 已装的 ESP-IDF 5.5.2。分区（`partitions.csv`）：ota_0、ota_1 各 12MB，otadata，coredump 256KB，storage 7MB（没人用），剩下约 640KB 暂不用。OTA 和回滚见 [devlink.md](devlink.md) 第 4 节。
 
 ## MotoNav 协议
 

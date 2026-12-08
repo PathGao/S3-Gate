@@ -104,7 +104,7 @@ App 的 MQTT client id 是 `s3g-app-<id>`。没网时把上行帧落盘排队（
 
 ## 4. OTA
 
-- 分区：`ota_0`、`ota_1` 各 8 MB，`otadata`，`coredump` 256 KB，`storage` 8 MB（现在没人用）。第一次要 USB 刷，之后都走 OTA。
+- 分区：`ota_0`、`ota_1` 各 12 MB，`otadata`，`coredump` 256 KB，`storage` 7 MB（现在没人用）。第一次要 USB 刷，之后都走 OTA。
 - 开 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`，崩溃转储开 `CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH` 和 `CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF`。这几项只在 `sdkconfig.defaults` 里，ESP-IDF 会保留已有 `sdkconfig` 的旧值，所以 `CONFIG_DEVLINK=y` 而实际生效的 `sdkconfig` 没开时编译直接报错（`components/devlink/dl_cfgcheck.h`）。修法：删掉 `sdkconfig` 重新生成，或 `tools/idf.sh menuconfig` 打开。
 - 新固件启动后处于待验证状态，下面几条都过才 `esp_ota_mark_app_valid_cancel_rollback()` 并发 EVENT `valid`。判定逻辑在 `components/devlink/dl_valid.c`（主机测试 `test/test_dl_valid.c`）。
   1. 界面起来后稳定跑满 30 秒。
