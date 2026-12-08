@@ -25,6 +25,7 @@
 #include "fx.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include "esp_system.h"
 
 static const char *TAG = "app";
 
@@ -923,8 +924,13 @@ void app_init(void)
     open_home();
     if (!s_first) {
         s_boot_ms = s_menu_ms;
-        // devlink 发起的重启（OTA、reboot 命令）：起点放到负数（0 表示不在倒数），下面 tick 第一拍就到点进表盘
-        if (devlink_quick_boot()) s_boot_ms = -BOOT_MS;
+        // devlink 发起的重启（OTA、reboot 命令）和崩溃、看门狗、欠压重启：起点放到负数（0 表示不在倒数），
+        // 下面 tick 第一拍就到点进表盘。重启不是人开的机，不该再走一遍开机页
+        esp_reset_reason_t rr = esp_reset_reason();
+        bool crash = rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT || rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT ||
+                     rr == ESP_RST_BROWNOUT;
+        if (crash) ESP_LOGW(TAG, "异常重启（复位原因 %d）：直接回表盘", rr);
+        if (devlink_quick_boot() || crash) s_boot_ms = -BOOT_MS;
         menu_home_countdown(0, BOOT_MS / 1000);
     }
     s_told_mode = s_app;   // 开机还没进表盘：先不回报，进表盘（show）时再报；G,H 里本来就带模式和表盘

@@ -7,6 +7,7 @@
 #include "driver/i2c_master.h"
 #include "esp_codec_dev.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
@@ -25,7 +26,9 @@ static const char *TAG = "sys";
 #define AXP_STATUS2     0x01   // bit6:5 01 充电 / 10 放电 / 00 待机；bit2:0 充电器状态，4 = 充满
 #define AXP_COMMON      0x10   // bit0 写 1 断电
 #define AXP_GAUGE_CTRL  0x18   // bit3 电量计
-#define AXP_KEY_LEVEL   0x27   // bit5:4 长按判定时间，bit3:2 按住断电时间
+#define AXP_PWRON_SRC   0x20   // 这次是怎么上电的：bit0 电源键，bit1 IRQ 脚，bit2 插 USB，bit3 充电，bit4 插电池，bit5 EN 脚
+#define AXP_PWROFF_SRC  0x21   // 上次是怎么断电的：bit0 按住电源键，bit1 软件关机，bit3 电压过低……
+#define AXP_KEY_LEVEL   0x27   // bit5:4 长按判定时间，bit3:2 按住断电时间，bit1:0 按住开机时间（128 ms/512 ms/1 s/2 s）
 #define AXP_ADC_CTRL    0x30   // bit0 电池电压测量
 #define AXP_VBAT_H      0x34   // 电池电压 14 位，mV（高 6 位在 0x34 低位）
 #define AXP_INTEN2      0x41   // bit3 短按、bit2 长按 中断使能
@@ -269,13 +272,16 @@ static void poll_cpu(void)
 #endif
 }
 
+#define KEY_QUIET_US 3000000   // 开机头 3 秒不认电源键：开机那一下长按松手前还会报短按、长按，不能当成操作
+
 static void sys_task(void *arg)
 {
     int n = 0;
     for (;;) {
         uint8_t irq;
         if (!rd(s_axp, AXP_INTSTS2, &irq, 1) && (irq & 0x0C)) {
-            atomic_store(&s_key, (irq & 0x04) ? SYS_KEY_LONG : SYS_KEY_SHORT);
+            if (esp_timer_get_time() >= KEY_QUIET_US)
+                atomic_store(&s_key, (irq & 0x04) ? SYS_KEY_LONG : SYS_KEY_SHORT);
             uint8_t clr = irq & 0x0C;
             wr(s_axp, AXP_INTSTS2, &clr, 1);
         }
@@ -300,6 +306,23 @@ void sys_init(void)
     }
     cfg.device_address = RTC_ADDR;
     if (i2c_master_bus_add_device(bsp_i2c_get_handle(), &cfg, &s_rtc) != ESP_OK) s_rtc = NULL;
+
+    // 开机只认长按电源键（docs/operation-logic.md 2.1）。电源芯片碰到下面几种也会上电，这里查出来再关回去：
+    // 插 USB（充电器、电脑）会直接上电。只在真正上电（复位原因 POWERON）时查：烧录、崩溃重启时 0x20 还是上次的值。
+    // 没电池时不关，否则只插 USB 用不了
+    uint8_t on_src = 0, off_src = 0, st = 0;
+    rd(s_axp, AXP_PWRON_SRC, &on_src, 1);
+    rd(s_axp, AXP_PWROFF_SRC, &off_src, 1);
+    rd(s_axp, AXP_STATUS1, &st, 1);
+    esp_reset_reason_t rr = esp_reset_reason();
+    ESP_LOGI(TAG, "开机：复位原因 %d，上电来源 0x%02x，上次断电 0x%02x，USB %d 电池 %d", rr, on_src, off_src,
+             !!(st & 0x20), !!(st & 0x08));
+    // 按住开机 1 秒（10）：碰一下、包里挤一下不开机
+    axp_set(AXP_KEY_LEVEL, 0x03, 0x02);
+    if (rr == ESP_RST_POWERON && (on_src & 0x04) && !(on_src & 0x01) && (st & 0x08)) {
+        ESP_LOGW(TAG, "插 USB 自己上的电，不是按电源键：关机，接着充电");
+        sys_poweroff();
+    }
 
     axp_set(AXP_ADC_CTRL, 0x01, 0x01);
     axp_set(AXP_BAT_DET, 0x01, 0x01);
