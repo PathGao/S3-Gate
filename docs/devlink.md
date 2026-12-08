@@ -60,7 +60,7 @@ EVENT：
 | `valid` | OTA 后第一次开机时带 `sid`；`phone_ms`、`ack_ms`、`wifi_ms`：手机连回来、收到 `e2e_ack`、连上热点时的开机毫秒（-1 = 不要求或没等过；没有 `sid` 时不带 `wifi_ms`） | 新固件自检通过、确认写成功以后 |
 | `e2e` | `sid`（这次 OTA 的会话号，没有就是 0）；`pre`：1 = 切换前问 Mac 在不在 | 新固件待验证、手机连着、还没收到 `e2e_ack` 时，每 10 秒一条；新固件下好待切换、手机连着时也每 10 秒一条，带 `pre`（第 4 节） |
 | `ack` / `reject` | `op`；`reject` 带 `reason`；`op` 是 `ota` 的 `reject` 带 `sid` | 每条命令回一个 |
-| `auto_mark` | `id`、`t`、`why`（`panic`、`int_wdt`、`task_wdt`、`wdt`、`log_errors`、`heap_low`、`phone_drop_moving`、`nav_stale_moving`） | 自动标记。`nav_stale_moving`：导航中、手机连着，但超过 6 秒没收到手机任何消息（表盘上的「数据中断」），而且最近 10 秒内车在动；一段中断只报一次 |
+| `auto_mark` | `id`、`t`、`why`（`panic`、`int_wdt`、`task_wdt`、`wdt`、`log_errors`、`heap_low`、`phone_drop_moving`、`nav_stale_moving`） | 自动标记。`nav_stale_moving`：导航中、手机连着，表盘上显示「数据中断」（`main/ride_state.h` 的 `ride_nav_stale`：手机 6 秒没有任何消息，或收到过 `#SA` 导航心跳之后 6 秒没有新的；到达、巡航时只看前一条），而且最近 10 秒内车在动；一段中断只报一次 |
 | `mark` | `id`、`t` | 人打的标记 |
 | `voice` | `id`、`bytes`、`ms` | 录音结束 |
 | `coredump` | `bytes` | 开机发现崩溃转储 |
