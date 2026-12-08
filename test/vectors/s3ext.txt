@@ -74,7 +74,7 @@ up|#TM,1796500000,480|legacy
 up|#n,1|legacy
 
 # ---- 仪表 → 手机 ----
-down|G,H,1,0.4.0,1,3,0,12,fc0ef,15/8/62|hello proto=1 fw=0.4.0 mode=1 dials=3/0/12 caps=fc0ef counts=15/8/62
+down|G,H,1,0.4.0,1,3,0,12,1fc0ef,15/8/62|hello proto=1 fw=0.4.0 mode=1 dials=3/0/12 caps=1fc0ef counts=15/8/62
 down|G,M,2|mode mode=2
 down|G,M,3|none
 down|G,D,1,7|dial mode=1 dial=7

@@ -661,7 +661,9 @@ object PhoneHub {
         val sp = FullColor.spec(dial)
         // 仪表认 4 位类别（能力位 15）：发 fmt 2，颜色由表盘定，换配色、换同视角的表盘不用重出；只有视角变了才算换样式。
         // 视角号里加上楼块（表盘名定的倾角、楼块不在 G,MS 里）
-        val cls = st.hello?.has(Caps.MAP_CLS) == true
+        // 仪表认混色（能力位 20）：发 fmt 3，和 fmt 2 一样颜色由表盘定、只比视角号
+        val mix = st.hello?.has(Caps.MAP_MIX) == true
+        val cls = mix || st.hello?.has(Caps.MAP_CLS) == true
         val key = if (cls) FullColor.gtok(style) * 31 + sp.hashCode() else style.tok
         val (xd, yd) = f.project(e.pos.lat, e.pos.lon)
         val x = xd / 10.0; val y = yd / 10.0
@@ -678,7 +680,7 @@ object PhoneHub {
         fcBusy = true
         CoroutineScope(Dispatchers.Main).launch {
             val t0 = GateHub.now()
-            val payload = runCatching { fd.render(aim, e.bearing.toDouble(), f, style, dial, rt, passed, cls) }.getOrNull()
+            val payload = runCatching { fd.render(aim, e.bearing.toDouble(), f, style, dial, rt, passed, cls, mix) }.getOrNull()
             scope.launch {
                 fcBusy = false
                 if (payload == null) { _nav.value = _nav.value.copy(mapStatus = "全彩：${fd.lastError ?: "出图失败"}"); return@launch }

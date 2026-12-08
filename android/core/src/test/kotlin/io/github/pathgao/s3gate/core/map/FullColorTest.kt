@@ -232,6 +232,82 @@ class FullColorTest {
         assertTrue(FullColor.pack4(cls, w, h).contentEquals(out.copyOf(w * h / 2)))
     }
 
+    @Test fun mixKeepsEdgeRatio() {
+        val c = FullColor.ClassifyMix()
+        val M = FullColor.Mix
+        // 源色本身是纯色
+        assertEquals(M.pure(FullColor.Cls.GROUND), c.map(FullColor.Src.BLOCK))
+        assertEquals(M.pure(FullColor.Cls.ROUTE), c.map(FullColor.Src.ROUTE))
+        // 街区和路线色正当中：两类各一半（以前只有地面–道路、地面–楼两对有过渡类，其余硬归一边）
+        val half = c.map(mixRgb(FullColor.Src.BLOCK, FullColor.Src.ROUTE, 0.5f))
+        assertEquals(setOf(FullColor.Cls.GROUND, FullColor.Cls.ROUTE), setOf(M.a(half), M.b(half)))
+        assertEquals(M.Q / 2, M.q(half))
+        // 四分之一：比例跟着走，a、b 顺序固定。用有楼块掩膜时的分法（不猜楼）：3/4 街区 + 1/4 道路正好和楼顶源色只差几级，猜楼时会认成楼顶
+        val g = FullColor.ClassifyMix(guessBuildings = false)
+        val q1 = g.map(mixRgb(FullColor.Src.BLOCK, FullColor.Src.ROADS[0], 0.25f))
+        val q3 = g.map(mixRgb(FullColor.Src.ROADS[0], FullColor.Src.BLOCK, 0.75f))
+        assertEquals(q1, q3)
+        assertEquals(FullColor.Cls.GROUND, M.main(q1))
+        // 同一种混法只有一个码
+        assertEquals(M.of(3, 7, 4), M.of(7, 3, 12))
+        assertEquals(M.pure(5), M.of(5, 9, 0)); assertEquals(M.pure(9), M.of(5, 9, 16))
+    }
+
+    private fun mixRgb(a: Int, b: Int, t: Float): Int {
+        fun ch(s: Int) = Math.round((a shr s and 0xFF) + ((b shr s and 0xFF) - (a shr s and 0xFF)) * t)
+        return (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
+    @Test fun mixTableFitsAndCoarsens() {
+        val M = FullColor.Mix
+        // 少：照原样 16 级
+        val few = IntArray(100) { M.of(0, 2, it % 16) }
+        val t = FullColor.mixTable(few)
+        assertEquals(16, t.table.size)
+        for (i in few.indices) {
+            val e = t.table[t.idx[i].toInt() and 0xFF]
+            val m = few[i]
+            assertEquals(M.a(m) or (M.b(m) shl 4), e and 0xFF)
+            assertEquals(M.q(m) * 16, e shr 8)
+        }
+        // 多：16 类两两 × 15 级远超 256 种，分级减半直到放得下
+        val many = IntArray(16 * 16 * 16) { M.of(it and 15, it shr 4 and 15, it shr 8) }
+        val tm = FullColor.mixTable(many)
+        assertTrue(tm.table.size <= 256)
+        // 纯色一定还在、还是纯的
+        for (c in 0 until 16) {
+            val e = tm.table[tm.idx[M.pure(c)].toInt() and 0xFF]
+            assertEquals(c or (c shl 4), e and 0xFF); assertEquals(0, e shr 8)
+        }
+    }
+
+    @Test fun payload8RoundTrip() {
+        val w = 50; val h = 40
+        val M = FullColor.Mix
+        val mix = IntArray(w * h) { if (it % w < 20) M.pure(FullColor.Cls.GROUND) else M.of(FullColor.Cls.GROUND, FullColor.Cls.ROAD, it % 7 + 1) }
+        val t = FullColor.mixTable(mix)
+        val g = FullColor.Geo(w, h, 25, 30)
+        val p = FullColor.payload8(FullColor.Meta(0x1234, 7, 1000, -2000, 30.25, 120.15, 10.0, 1150, 1600, 16.73f, 45, true, g), 0x4242, t)
+        fun u16(o: Int) = (p[o].toInt() and 0xFF) or (p[o + 1].toInt() and 0xFF shl 8)
+        assertEquals(44, p[0].toInt()); assertEquals(3, p[1].toInt())
+        assertEquals(0x4242, u16(2))
+        assertEquals(t.table.size, u16(40))   // 颜色数一栏是混色表条数，表紧跟头
+        for (i in t.table.indices) assertEquals(t.table[i], u16(44 + 2 * i))
+        val z = 44 + 2 * t.table.size
+        val inf = Inflater(true)
+        inf.setInput(p, z, p.size - z)
+        val out = ByteArray(w * h)
+        assertEquals(w * h, inf.inflate(out))
+        assertTrue(inf.finished())
+        assertTrue(FullColor.pack8(t.idx, w, h).contentEquals(out))
+        // 分块顺序同 pack4
+        assertEquals(t.idx[17 * w + 3], out[FullColor.tileOff(w, h, 3, 17)])
+    }
+
+    @Test fun ringmapGetsBuildings() {
+        assertEquals(FullColor.spec("lightmap"), FullColor.spec("ringmap"))
+    }
+
     @Test fun classifySourceColors() {
         val c = FullColor.Classify()
         assertEquals(FullColor.Cls.GROUND, c.map(FullColor.Src.BLOCK))

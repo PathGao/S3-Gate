@@ -12,7 +12,7 @@
 
 #define S3_PROTO 1
 // G,H 的能力位（第 6.2 节）：这一版实现了设置、表盘配色、传感器绑定、实时订阅、通知、骑行模型、爬坡、全彩地图、
-// 全彩帧 4 位类别、音乐频谱、缺片回报、表盘列表（caps = 7c0ef）
+// 全彩帧 4 位类别、音乐频谱、缺片回报、表盘列表、原路线、全彩帧 8 位混色（caps = 1fc0ef）
 #define S3_CAP_SET    (1u << 0)
 #define S3_CAP_PAL    (1u << 1)
 #define S3_CAP_BIND   (1u << 2)
@@ -26,8 +26,9 @@
 #define S3_CAP_MISS   (1u << 17)   // 'M' 缺片回报 G,MN（docs/motonav-protocol.md 2.15，main/bulk_ack.h）
 #define S3_CAP_DLIST  (1u << 18)   // 表盘列表 #SL / #SL? / G,DL（docs/phone-app-design.md 6.3，main/dials/dial_list.h）
 #define S3_CAP_GHOST  (1u << 19)   // 'M' type 4 原路线 + #o（docs/motonav-protocol.md 2.15「type 4 原路线」）
+#define S3_CAP_MAPMIX (1u << 20)   // 全彩帧 fmt 3（8 位混色下标 + 混色表，边缘保住抗锯齿，docs/motonav-protocol.md 2.15）
 #define S3_CAPS (S3_CAP_SET | S3_CAP_PAL | S3_CAP_BIND | S3_CAP_SUB | S3_CAP_NOTE | S3_CAP_MODEL | S3_CAP_CLIMB | S3_CAP_MAPFC | \
-                 S3_CAP_MAPCLS | S3_CAP_SPEC | S3_CAP_MISS | S3_CAP_DLIST | S3_CAP_GHOST)
+                 S3_CAP_MAPCLS | S3_CAP_SPEC | S3_CAP_MISS | S3_CAP_DLIST | S3_CAP_GHOST | S3_CAP_MAPMIX)
 
 // #SU 订阅位
 #define S3_SUB_LR (1u << 0)

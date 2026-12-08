@@ -210,8 +210,8 @@ static bool fc_feed8(const mapfc_head_t *hp, size_t n, int64_t t0)
     return true;
 }
 
-// fmt 2（4 位类别）：上一帧（A8）的缓冲拿来解新帧（锁外解，表盘不等；解的这几十毫秒上一帧不画），解好了锁内换上：
-// 现在这帧降为上一帧。常驻最多两帧 × (w×h/2)，530×530 两帧共 274 KB，和以前一帧 8 位一样。不合格不回 K
+// fmt 2（4 位类别）、fmt 3（8 位混色）：上一帧（A8）的缓冲拿来解新帧（锁外解，表盘不等；解的这几十毫秒上一帧不画），
+// 解好了锁内换上：现在这帧降为上一帧。常驻最多两帧，530×530 时 fmt 2 共 274 KB、fmt 3 共 562 KB。不合格不回 K
 static bool fc_feed4(const mapfc_head_t *h, size_t n, int64_t t0)
 {
     xSemaphoreTake(s_map_mux, portMAX_DELAY);
@@ -240,7 +240,7 @@ static bool fc_feed4(const mapfc_head_t *h, size_t n, int64_t t0)
     bool kept = s_map.fc_old.have;
     s_map.seq++;
     xSemaphoreGive(s_map_mux);
-    ESP_LOGI("map", "全彩帧 %ux%u 4 位 %u 类 方位 %u.%u° 倾角 %u，%u 字节，解码 %lld us%s%s，PSRAM 剩 %u", h->w, h->h, h->ncol,
+    ESP_LOGI("map", "全彩帧 %ux%u fmt %u %u 色 方位 %u.%u° 倾角 %u，%u 字节，解码 %lld us%s%s，PSRAM 剩 %u", h->w, h->h, h->fmt, h->ncol,
              h->brg_x10 / 10, h->brg_x10 % 10, h->tilt, (unsigned)n, (long long)(t1 - t0), grow ? "（新申请）" : "",
              kept ? "，留上一帧" : "", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     return true;
@@ -254,7 +254,7 @@ static bool fc_feed(const uint8_t *p, size_t n)
         ESP_LOGW("map", "全彩帧头不合格（%u 字节），不回 K", (unsigned)n);
         return false;
     }
-    if (!(h.fmt == MAPFC_FMT_CLS4_DEFLATE ? fc_feed4(&h, n, t0) : fc_feed8(&h, n, t0))) return false;
+    if (!(mapfc_classy(h.fmt) ? fc_feed4(&h, n, t0) : fc_feed8(&h, n, t0))) return false;
     xSemaphoreTake(s_map_mux, portMAX_DELAY);
     uint8_t seq = s_map.seq;
     xSemaphoreGive(s_map_mux);
@@ -297,7 +297,7 @@ size_t ride_map_trim(int level)
         mapfc_free(&s_map.fc_old, ride_map_free);
     }
     // 四色底图：只有手机认 G,MR（发过 fmt 2）才放，放掉后按 A4 的「放掉了」处理，地图表盘全彩帧不能用时会向手机要
-    if (level >= 2 && s_map.px && s_map.fc.have && s_map.fc.h.fmt == MAPFC_FMT_CLS4_DEFLATE) {
+    if (level >= 2 && s_map.px && s_map.fc.have && mapfc_classy(s_map.fc.h.fmt)) {
         raster = motonav_raster_bytes(&s_map.r);
         ride_map_free(s_map.px);
         s_map.px = NULL;

@@ -145,13 +145,13 @@ bool ride_map_feed(uint8_t type, const uint8_t *p, size_t n)
     if (type == 5) {   // 全彩帧：同固件 ride_state.c 的校验和解码，收到时刻记 uk_now_ms（--replay 按日志时间推进）
         mapfc_head_t h;
         if (!mapfc_head(p, n, &h) || !mapfc_inflate(&h, NULL)) return false;
-        if (h.fmt != MAPFC_FMT_CLS4_DEFLATE) {   // fmt 1：一帧，原地解，不留上一帧
+        if (!mapfc_classy(h.fmt)) {   // fmt 1：一帧，原地解，不留上一帧
             mapfc_free(&s_map.fc_old, ride_map_free);
             bool ok = mapfc_store(&s_map.fc, &h, uk_now_ms, ride_map_alloc, ride_map_free);
             s_map.seq++;
             return ok;
         }
-        // fmt 2：上一帧的缓冲拿来解新帧，换上后现在这帧降为上一帧（A8）
+        // fmt 2、3：上一帧的缓冲拿来解新帧，换上后现在这帧降为上一帧（A8）
         mapfc_t tmp = {.px = s_map.fc_old.px, .cap = s_map.fc_old.cap};
         memset(&s_map.fc_old, 0, sizeof s_map.fc_old);
         if (!mapfc_store(&tmp, &h, uk_now_ms, ride_map_alloc, ride_map_free)) {
@@ -1610,7 +1610,7 @@ static int replay_ex(const char *log, const char *want, const char *png, int pal
                 gtok = s3ext_mapstyle_gtok(&ms);
             }
             rp_printf("replay: 全彩帧 %ux%u %s 样式号 %u 收到于 %.1f s，地图画的是%s%s\n", fc->h.w, fc->h.h,
-                   fc->h.fmt == MAPFC_FMT_CLS4_DEFLATE ? "4 位类别" : "8 位", fc->h.tok, (fc->t_ms - NOW) / 1000.0,
+                   fc->h.fmt == MAPFC_FMT_CLS4_DEFLATE ? "4 位类别" : fc->h.fmt == MAPFC_FMT_MIX8_DEFLATE ? "8 位混色" : "8 位", fc->h.tok, (fc->t_ms - NOW) / 1000.0,
                    mapfc_usable(fc, (uint16_t)atoi(s_mapstyle + 5), gtok, st.pos_frame, st.pos_x, st.pos_y, uk_now_ms) == MAPFC_OK
                        ? "全彩帧" : "四色底图",
                    s_map.fc_old.have ? "，上一帧还留着" : "");

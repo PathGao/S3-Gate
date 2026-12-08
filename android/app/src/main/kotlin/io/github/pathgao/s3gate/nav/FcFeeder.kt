@@ -16,7 +16,8 @@ import kotlin.math.roundToInt
 
 /**
  * 全彩地图帧（'M' type 5，协议 2.15）：照仪表回报的样式（G,MS）在高德虚拟屏上画一张车头朝上的图（倾斜视角、3D 楼块看表盘，
- * [FullColor.spec]），路线用 SDK 折线画（占位色）。仪表报能力位 15 时每个像素分成语义类别、4 位（fmt 2，颜色由表盘定）；
+ * [FullColor.spec]），路线用 SDK 折线画（占位色）。仪表报能力位 20 时每个像素记成「两类 + 比例」、8 位下标查混色表（fmt 3，
+ * 边缘保住抗锯齿）；报能力位 15 时每个像素分成语义类别、4 位（fmt 2）。这两种颜色都由表盘定；
  * 老固件换成表盘的颜色、量化成 256 色（fmt 1）。都 deflate。仪表直接贴，两帧之间自己平移旋转。
  * 虚拟屏比要的图高 2×[LOGO_CUT]，裁掉带高德标识的上下两条（同 [MapFeeder]）。
  * 要楼块的表盘（A7）开两块虚拟屏同时截：一块关建筑层、一块开，相机一样，两张的差就是楼（以前一块屏先后截两张，出一帧约 1.3 s）
@@ -35,13 +36,15 @@ class FcFeeder(private val ctx: Context) {
     // 分类别的缓存（源色 → 类别，和表盘无关），跨帧留着
     private val clsGround = FullColor.Classify(guessBuildings = false)
     private val clsGuess = FullColor.Classify(guessBuildings = true)
+    private val mixGround = FullColor.ClassifyMix(guessBuildings = false)
+    private val mixGuess = FullColor.ClassifyMix(guessBuildings = true)
 
     /**
      * [pos] 车（WGS-84），[bearing] 车头朝向；[route] 路线（WGS-84，没导航是 null），[passed] 路线上车走到第几段（之前的算走过的）；
-     * [cls] 出 fmt 2（仪表报了能力位 15），否则 fmt 1
+     * [mix] 出 fmt 3（仪表报了能力位 20）；否则 [cls] 出 fmt 2（仪表报了能力位 15）；都不是出 fmt 1
      */
     suspend fun render(pos: LatLon, bearing: Double, frame: PosFrame, style: GateIn.MapStyle, dial: String?,
-                       route: List<LatLon>?, passed: Int, cls: Boolean = false): ByteArray? {
+                       route: List<LatLon>?, passed: Int, cls: Boolean = false, mix: Boolean = false): ByteArray? {
         val geo = FullColor.geo(style)
         val sp = FullColor.spec(dial)
         val h = geo.h + 2 * LOGO_CUT
@@ -73,7 +76,12 @@ class FcFeeder(private val ctx: Context) {
         val mask = if (sp.buildings && plain != null) FullColor.Buildings.mask(plain, px, geo.w, geo.h) else null
         var out: IntArray? = null
         var classes: ByteArray? = null
-        if (cls) {
+        var mixes: FullColor.MixTable? = null
+        var mixPx: IntArray? = null
+        if (mix) {
+            mixPx = if (mask != null) mixGround.apply(plain!!).also { FullColor.paintMix(it, mask, px) } else mixGuess.apply(px)
+            mixes = FullColor.mixTable(mixPx)
+        } else if (cls) {
             classes = if (mask != null) clsGround.apply(plain!!).also { FullColor.paintCls(it, mask, px) } else clsGuess.apply(px)
         } else {
             out = legacy(px, plain, mask, style, sp)
@@ -81,11 +89,12 @@ class FcFeeder(private val ctx: Context) {
         val t2 = SystemClock.elapsedRealtime()
         val (x, y) = frame.project(pos.lat, pos.lon)
         val meta = FullColor.Meta(style.tok, frame.id, x, y, pos.lat, pos.lon, bearing, f.mmX, f.mmY, f.zoom, f.tilt.roundToInt(), route != null, geo)
-        val payload = if (classes != null) FullColor.payload4(meta, FullColor.gtok(style), classes)
+        val payload = if (mixes != null) FullColor.payload8(meta, FullColor.gtok(style), mixes)
+                      else if (classes != null) FullColor.payload4(meta, FullColor.gtok(style), classes)
                       else FullColor.payload(meta, FullColor.quantize(out!!))
         lastMs = Triple(t1 - t0, t2 - t1, SystemClock.elapsedRealtime() - t2)
         lastView = "zoom %.2f 前方 %d m 截 %d 张%s%s".format(java.util.Locale.US, f.zoom, f.aheadM, f.shots + (plainFrame?.shots ?: 0),
-            if (mask != null) " 楼 ${mask.count} 块" else if (sp.buildings) " 楼按颜色猜" else "", if (cls) " 4 位" else "")
+            if (mask != null) " 楼 ${mask.count} 块" else if (sp.buildings) " 楼按颜色猜" else "", if (mixes != null) " 混色 ${mixes.table.size} 种" else if (cls) " 4 位" else "")
         lastError = null
         // debug 包留图（计时之外）：开楼块原图、关楼块原图、楼掩膜、老办法（按颜色猜楼）的结果、出图（fmt 1 的换色结果）、
         // 类别图（假色）；fmt 2 时另存同一帧的 fmt 1 载荷（fc_p1_NN.bin），电脑上对比 16 色和 256 色
@@ -101,6 +110,7 @@ class FcFeeder(private val ctx: Context) {
             }
             val o = out ?: legacy(px, plain, mask, style, sp)
             dump("fc_out_%02d.png", o, geo)
+            if (mixPx != null) dump("fc_cls_%02d.png", IntArray(mixPx.size) { DEBUG_CLS[FullColor.Mix.main(mixPx[it])] }, geo)
             if (classes != null) {
                 dump("fc_cls_%02d.png", IntArray(classes.size) { DEBUG_CLS[classes[it].toInt() and 15] }, geo)
                 runCatching {
