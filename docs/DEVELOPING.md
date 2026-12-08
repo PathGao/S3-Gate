@@ -27,7 +27,7 @@ tools/idf.sh -p /dev/cu.usbmodem101 flash monitor   # 端口按你的机器改
 
 `tools/idf-devlink.sh` 是作者个人版（带 devlink 现场回传，见 [devlink.md](devlink.md)），你不需要。它要求 `~/.s3gate-devlink/ota.key`，没有这个文件会编译失败。
 
-算法的电脑端测试命令见 [README](../README.md)。
+算法的电脑端测试命令见第 5 节。
 
 ## 3. 安卓 App
 
@@ -95,4 +95,50 @@ debug 包里有「假仪表」，没有圆屏也能把 App 的流程走一遍。
 - 地图只接了高德一家，没有 Google 或 OSM 版本。
 - 2026-12-08 起换了分区表（OTA 双分区 + 崩溃转储），之前刷过的板子要整刷一次。
 
-更多文档：[架构](ARCHITECTURE.md) · [App 设计](phone-app-design.md) · [操作逻辑](operation-logic.md) · [MotoNav 协议](motonav-protocol.md)
+## 5. 电脑上跑测试
+
+在仓库根目录跑。
+
+```bash
+cc -I main test/test_level.c main/level.c -lm -o /tmp/test_level && /tmp/test_level
+cc -I main test/test_rot.c main/rot.c -lm -o /tmp/test_rot && /tmp/test_rot
+cc -I main test/test_s3ext.c main/s3ext.c main/climb_view.c main/motonav.c main/phone_apply.c -lm -o /tmp/test_s3ext && /tmp/test_s3ext
+cc -I main test/test_ride_model.c main/ride_model.c main/power_est.c main/model.c main/coach.c main/s3ext.c main/climb_view.c main/hr.c -lm -o /tmp/test_ride_model && /tmp/test_ride_model
+cc -I main test/test_model.c main/model.c main/coach.c -lm -o /tmp/test_model && /tmp/test_model
+cc -I main test/test_coach.c main/coach.c -lm -o /tmp/test_coach && /tmp/test_coach
+cc -I main test/test_csc.c main/csc.c -lm -o /tmp/test_csc && /tmp/test_csc
+cc -I main test/test_speed.c main/speed.c -o /tmp/test_speed && /tmp/test_speed
+cc -I main test/test_motonav.c main/motonav.c -lm -o /tmp/test_motonav && /tmp/test_motonav
+cc -I main test/test_mapfc.c main/mapfc.c -lz -lm -o /tmp/test_mapfc && /tmp/test_mapfc
+cc -I main test/test_hr.c main/hr.c main/pwr.c -lm -o /tmp/test_hr && /tmp/test_hr
+cc -I main -I main/dials test/test_dial_codes.c main/dials/dial_codes.c -o /tmp/test_dial_codes && /tmp/test_dial_codes
+cc -I main test/test_lean.c main/lean.c -lm -o /tmp/test_lean && /tmp/test_lean
+cc -I main test/test_onboard.c main/onboard.c -lm -o /tmp/test_onboard && /tmp/test_onboard
+cc -I main test/test_gforce.c main/gforce.c -lm -o /tmp/test_gforce && /tmp/test_gforce
+cc -I components/devlink test/test_dl_ring.c components/devlink/dl_ring.c -o /tmp/test_dl_ring && /tmp/test_dl_ring
+cc -I components/devlink test/test_dl_ota_sm.c components/devlink/dl_ota_sm.c -o /tmp/test_dl_ota_sm && /tmp/test_dl_ota_sm
+cc -I components/devlink test/test_dl_frame.c components/devlink/dl_frame.c components/devlink/dl_logq.c components/devlink/dl_ring.c -o /tmp/test_dl_frame && /tmp/test_dl_frame
+cc -I components/devlink test/test_dl_ulaw.c components/devlink/dl_ulaw.c -o /tmp/test_dl_ulaw && /tmp/test_dl_ulaw
+cc -I components/devlink test/test_dl_auto.c components/devlink/dl_auto.c -o /tmp/test_dl_auto && /tmp/test_dl_auto
+J=../DivelinkOS/.cache/esp-idf/components/json/cJSON   # IDF 自带的 cJSON
+cc -I components/devlink -I $J test/test_dl_cmd.c components/devlink/dl_cmd.c $J/cJSON.c -lm -o /tmp/test_dl_cmd && /tmp/test_dl_cmd
+M=../DivelinkOS/.cache/esp-idf/components/mbedtls/mbedtls   # IDF 自带的 mbedtls（ota 签名用 HMAC-SHA256）
+cc -I components/devlink -I test -I $J -I $M/include -DMBEDTLS_CONFIG_FILE='"dl_mbedtls_host.h"' test/test_dl_sig.c components/devlink/dl_sig.c components/devlink/dl_cmd.c $J/cJSON.c $M/library/md.c $M/library/sha256.c $M/library/platform_util.c -lm -o /tmp/test_dl_sig && /tmp/test_dl_sig
+cc -I components/devlink test/test_dl_valid.c components/devlink/dl_valid.c -o /tmp/test_dl_valid && /tmp/test_dl_valid
+cc -I components/devlink test/test_dl_evfmt.c components/devlink/dl_evfmt.c -o /tmp/test_dl_evfmt && /tmp/test_dl_evfmt
+cc -I components/devlink test/test_dl_snap.c components/devlink/dl_snap.c -o /tmp/test_dl_snap && /tmp/test_dl_snap
+sh test/test_dl_cfgcheck.sh
+```
+
+`test_s3ext` 还读 `test/vectors/s3ext.txt`（S3 扩展协议的共享测试向量，App 的 `:core` 测试读同一个文件）。
+
+## 6. 联调工具
+
+```bash
+tools/preview.sh --replay 协议日志.log grid out.png   # App 导出的协议日志喂给解析器，渲染这个表盘
+tools/export_dials.sh                                 # 表盘清单和预览图，打进 App（android/app/src/main/assets/dials）
+python3 tools/gen_dial_codes.py                       # 改了 tools/dial_codes.json 或 registry.c 后重新生成 main/dials/dial_codes.c/.h（对不上会报错），再重生成中文字体
+LV_FONT_CONV="npx --offline -y lv_font_conv" bash tools/regen_cn.sh   # 加了新汉字后只重生成中文字体（main/fonts/font_cn*），同时更新 build-preview 的缓存
+```
+
+更多文档：[架构](ARCHITECTURE.md) · [App 设计](phone-app-design.md) · [操作逻辑](operation-logic.md) · [MotoNav 协议](motonav-protocol.md) · [README](../README.md)

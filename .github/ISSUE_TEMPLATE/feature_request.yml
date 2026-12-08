@@ -1,0 +1,40 @@
+name: 功能建议
+description: 想加的功能或想改的行为
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: 提之前请先看 docs/ROADMAP.md 和 docs/phone-app-design.md 第 2 节，可能已经排上，或已经决定不做。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及哪部分
+      multiple: true
+      options:
+        - 摩托模式
+        - 自行车模式
+        - 汽车模式
+        - 表盘
+        - 安卓 App
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 现在不方便的地方
+      description: 在什么场景下、遇到了什么问题
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 想要的样子
+      description: 希望仪表或 App 怎么做。需要新的数据来源（传感器、OBD PID、手机）的请写出来
+    validations:
+      required: true
+  - type: textarea
+    id: alt
+    attributes:
+      label: 其他方案
+      description: 想过的其他做法，或别的产品是怎么做的

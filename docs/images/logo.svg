@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>S3-Gate</title>
+  <defs>
+    <linearGradient id="sweep" x1="40" y1="200" x2="220" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <!-- 圆屏：深色表面 + 一圈描边，浅色底上看表面，深色底上看描边 -->
+  <circle cx="128" cy="128" r="122" fill="#0B1220" stroke="#3B4A60" stroke-width="4"/>
+  <!-- 270° 刻度弧：底槽和已扫过的一段 -->
+  <path d="M62.95 193.05 A92 92 0 1 1 193.05 193.05" fill="none" stroke="#1E2A3B" stroke-width="14" stroke-linecap="round"/>
+  <path d="M62.95 193.05 A92 92 0 1 1 211.38 89.12" fill="none" stroke="url(#sweep)" stroke-width="14" stroke-linecap="round"/>
+  <!-- 每 45° 一个刻度 -->
+  <g stroke="#64748B" stroke-width="4" stroke-linecap="round">
+    <line x1="78.50" y1="177.50" x2="84.16" y2="171.84"/>
+    <line x1="58" y1="128" x2="66" y2="128"/>
+    <line x1="78.50" y1="78.50" x2="84.16" y2="84.16"/>
+    <line x1="128" y1="58" x2="128" y2="66"/>
+    <line x1="177.50" y1="78.50" x2="171.84" y2="84.16"/>
+    <line x1="198" y1="128" x2="190" y2="128"/>
+    <line x1="177.50" y1="177.50" x2="171.84" y2="171.84"/>
+  </g>
+  <!-- 指针 -->
+  <line x1="128" y1="128" x2="193.25" y2="97.58" stroke="#F8FAFC" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="128" cy="128" r="14" fill="#38BDF8"/>
+  <circle cx="128" cy="128" r="5" fill="#0B1220"/>
+  <!-- 缺口里的三个点：摩托、自行车、汽车 -->
+  <circle cx="108" cy="204" r="6" fill="#FF7A1A"/>
+  <circle cx="128" cy="204" r="6" fill="#2ED47A"/>
+  <circle cx="148" cy="204" r="6" fill="#38BDF8"/>
+</svg>

@@ -1,0 +1,61 @@
+name: Bug
+description: 仪表或 App 的行为不对
+labels: ["bug"]
+body:
+  - type: input
+    id: firmware
+    attributes:
+      label: 固件版本
+      description: App「关于与诊断」页的「仪表固件」，或仪表快捷面板 → 关于
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App 版本
+      description: App「关于与诊断」页的「App」。没用本项目的 App 就写用的是什么（比如原版 MotoNav App）
+      placeholder: "0.1.0 debug"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 模式
+      options:
+        - 摩托
+        - 自行车
+        - 汽车
+        - 和模式无关
+    validations:
+      required: true
+  - type: input
+    id: dial
+    attributes:
+      label: 表盘
+      description: 和某个表盘有关时填编号或名字，比如 C14 黑盘转速刻度
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 怎么操作、期望看到什么、实际看到什么。能附照片或录屏更好
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: textarea
+    id: log
+    attributes:
+      label: 协议日志
+      description: App「关于与诊断 → 协议日志」导出的文件，拖进这里上传。和蓝牙、导航、显示内容有关的问题请一定附上。日志里有手机发给仪表的位置坐标，介意的话上传前先看一遍
+  - type: textarea
+    id: env
+    attributes:
+      label: 其他环境
+      description: 手机型号和安卓版本；自行车传感器或 OBD 适配器型号；车型（汽车模式）
