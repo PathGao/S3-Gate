@@ -25,8 +25,11 @@ void dl_otax_init(void);
 const char *dl_otax_start(const dl_cmd_t *c);
 // ota_cancel：返回 true = 有在进行的被取消了
 bool dl_otax_cancel(void);
-// devlink 任务每秒调：重试、启动下载任务；待切换且 busy == NULL 时切换并重启（不返回）。只在 devlink 任务里调
-void dl_otax_tick(int64_t now, const char *busy);
+// devlink 任务每秒调：重试、启动下载任务；待切换、busy == NULL 且 Mac 30 秒内回过 e2e_ack 时切换并重启（不返回）；
+// 待切换、手机连着时每 10 秒发 EVENT {"ev":"e2e","sid":N,"pre":1} 问 Mac 在不在。只在 devlink 任务里调
+void dl_otax_tick(int64_t now, const char *busy, bool phone);
+// 收到 e2e_ack 时问待切换的 OTA 收不收：返回 NULL = 收下（记作 Mac 在线），否则原因（"idle"、"sid"）
+const char *dl_otax_mac_ack(uint32_t sid, int64_t now);
 // 新固件自检的 WiFi 检查（dl_valid.h 的 DL_VALID_WIFI）：后台任务连 NVS 里的热点、等到 IP（最多 20 秒），
 // 然后照 OTA 下载的做法立刻断开、deinit（平时不开 WiFi，省电，也不和 BLE 分射频）。
 // 返回 false = 没开始（下载任务正占着 WiFi，或任务建不起来），调用方当这次没连上

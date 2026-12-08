@@ -1,4 +1,5 @@
 #include "dl_ota_sm.h"
+#include <stddef.h>
 
 static dl_ota_out_t out(dl_ota_act_t a, uint32_t off) { return (dl_ota_out_t){.act = a, .off = off}; }
 static dl_ota_out_t why(dl_ota_act_t a, const char *r) { return (dl_ota_out_t){.act = a, .reason = r}; }
@@ -54,15 +55,28 @@ dl_ota_out_t dl_ota_verified(dl_ota_t *o, bool ok, int64_t now)
     if (o->st != DL_OTA_RECV || o->off != o->size) return why(DL_OTA_REJECT, "not complete");
     if (!ok) return failed(o, "verify", now);
     o->st = DL_OTA_READY;
+    o->mac_ms = -1;
+    o->ping_ms = now - DL_OTA_PING_MS;   // 进待切换马上就问
     return out(DL_OTA_SHOW, 0);
 }
 
-dl_ota_out_t dl_ota_apply(dl_ota_t *o, bool busy)
+static bool mac_ok(const dl_ota_t *o, int64_t now) { return o->mac_ms >= 0 && now - o->mac_ms <= DL_OTA_MAC_MS; }
+
+dl_ota_out_t dl_ota_apply(dl_ota_t *o, bool busy, int64_t now)
 {
     if (o->st != DL_OTA_READY) return why(DL_OTA_REJECT, "not ready");
     if (busy) return why(DL_OTA_REJECT, "busy");
+    if (!mac_ok(o, now)) return why(DL_OTA_REJECT, "no_mac");
     o->st = DL_OTA_IDLE;
     return out(DL_OTA_APPLY, 0);
+}
+
+const char *dl_ota_mac_ack(dl_ota_t *o, uint32_t sid, int64_t now)
+{
+    if (o->st != DL_OTA_READY) return "idle";
+    if (sid != o->sid) return "sid";
+    o->mac_ms = now;
+    return NULL;
 }
 
 dl_ota_out_t dl_ota_cancel(dl_ota_t *o, const char *reason)
@@ -72,7 +86,7 @@ dl_ota_out_t dl_ota_cancel(dl_ota_t *o, const char *reason)
     return why(DL_OTA_ABORT, reason);
 }
 
-dl_ota_out_t dl_ota_tick(dl_ota_t *o, int64_t now, bool busy)
+dl_ota_out_t dl_ota_tick(dl_ota_t *o, int64_t now, bool busy, bool phone)
 {
     if (o->st == DL_OTA_RECV && now - o->last_ms >= DL_OTA_STALL_MS) return failed(o, "stall", now);
     if (o->st == DL_OTA_WAIT && now >= o->retry_ms) {
@@ -81,6 +95,13 @@ dl_ota_out_t dl_ota_tick(dl_ota_t *o, int64_t now, bool busy)
         o->last_ms = now;
         return out(DL_OTA_BEGIN, 0);
     }
-    if (o->st == DL_OTA_READY && !busy) return dl_ota_apply(o, false);
+    if (o->st == DL_OTA_READY) {
+        if (!busy && mac_ok(o, now)) return dl_ota_apply(o, false, now);
+        // 一直问，不只在不忙时问：忙完那一刻手上已经有新鲜的确认，马上能切
+        if (phone && now - o->ping_ms >= DL_OTA_PING_MS) {
+            o->ping_ms = now;
+            return out(DL_OTA_PING, 0);
+        }
+    }
     return out(DL_OTA_NONE, 0);
 }

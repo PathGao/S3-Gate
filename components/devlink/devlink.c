@@ -611,15 +611,24 @@ static void run_cmd(const cmd_item_t *it)
             ack(c.opname);
         }
         break;
-    case DL_CMD_E2E_ACK:
-        // 不验签：只能让已经验过签、正在自检的固件转正（docs/devlink.md 第 4 节）
-        if ((e = dl_valid_e2e_ack(&s_valid, c.sid, dl_now_ms()))) {
-            reject(c.opname, e);
-        } else {
+    case DL_CMD_E2E_ACK: {
+        // 不验签：只能让已经验过签、正在自检的固件转正，或让验过签、待切换的固件知道 Mac 在线（docs/devlink.md 第 4 节）。
+        // 两边按 sid 分：先给自检，自检不要再给待切换的 OTA；都不收时报更具体的那个原因
+        int64_t now = dl_now_ms();
+        if (!(e = dl_valid_e2e_ack(&s_valid, c.sid, now))) {
             ESP_LOGI(TAG, "自检：收到 Mac 的端到端确认（sid %lu）", (unsigned long)c.sid);
             ack(c.opname);
+            break;
+        }
+        const char *e2 = dl_otax_mac_ack(c.sid, now);
+        if (!e2) {
+            ESP_LOGI(TAG, "待切换：Mac 在线（sid %lu）", (unsigned long)c.sid);
+            ack(c.opname);
+        } else {
+            reject(c.opname, strcmp(e, "idle") ? e : e2);
         }
         break;
+    }
     case DL_CMD_OTA_CANCEL:
         if (dl_otax_cancel()) ack(c.opname);
         else reject(c.opname, "idle");
@@ -874,7 +883,7 @@ static void devlink_task(void *arg)
             if (why) do_mark(why);
             validity_tick(now);
             const char *busy = busy_now(now);
-            dl_otax_tick(now, busy);
+            dl_otax_tick(now, busy, ble_phone_mtu() > 0);
             if (s_reboot_req && !busy) {
                 ESP_LOGW(TAG, "reboot 命令：安静时刻，重启");
                 dl_before_restart(NULL, 0);

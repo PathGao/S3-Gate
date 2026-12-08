@@ -249,9 +249,8 @@ def test_rollback_detected(mkenv, tmp_path):
         sim.close()
 
 
-def test_no_e2e_ack_rolls_back(mkenv, tmp_path):
-    """Mac 那头没人回 e2e_ack（bridge 没跑）：新固件等不到端到端确认，回滚，原因 no_e2e_ack。
-    bridge 之后起来，从 broker 补收：认出回滚；对过期的 e2e 请求补回的 e2e_ack 被圆屏拒掉（不在等了）。"""
+def test_switch_waits_for_mac(mkenv, tmp_path):
+    """Mac 不在（bridge 没跑）：新固件下好了也不切，一直问；bridge 起来回了 e2e_ack 才切，切完自检通过。"""
     e = mkenv(GATE_TOML)
     e["bridge"].close()
     repo = make_repo(tmp_path)
@@ -259,8 +258,36 @@ def test_no_e2e_ack_rolls_back(mkenv, tmp_path):
                        capture_output=True, text=True)
     assert g.returncode == 0, g.stdout
     elf_sha = hashlib.sha256((repo / "build" / "S3-Gate.elf").read_bytes()).hexdigest()
+    sim = Sim("127.0.0.1", e["port"], "E14", fw="0303030303030303")
+    sim.new_fw = elf_sha[:16]
+    try:
+        sim.metric()
+        [r] = call(e, ("push_ota", {"device": "E14", "build_dir": str(repo / "build")}))
+        assert r.startswith("已推送"), r
+        wait_until(lambda: len([j for j in sim.received if j.get("op") == "ota"]), what="收到 ota")
+        time.sleep(3)  # Mac 不在的这几秒：不切
+        assert sim.fw == "0303030303030303" and sim.ota_result is None
+        b = BridgeProc(e["cfg"], e["home"])
+        e["bridge"] = b
+        b.wait(f"DEVLINK VALID dev=E14 fw={elf_sha[:16]}")
+        assert sim.ota_result == "valid"
+        assert not [ln for ln in b.lines() if "ROLLBACK dev=E14" in ln]
+    finally:
+        sim.close()
+
+
+def test_no_e2e_ack_rolls_back(mkenv, tmp_path):
+    """切换时 Mac 在，切完 Mac 就睡了（bridge 停了）：新固件等不到端到端确认，回滚，原因 no_e2e_ack。
+    bridge 之后起来，从 broker 补收：认出回滚；对过期的 e2e 请求补回的 e2e_ack 被圆屏拒掉（不在等了）。"""
+    e = mkenv(GATE_TOML)
+    repo = make_repo(tmp_path)
+    g = subprocess.run([sys.executable, "-m", "devlink.gate", "--config", str(e["cfg"]), "--repo", str(repo)],
+                       capture_output=True, text=True)
+    assert g.returncode == 0, g.stdout
+    elf_sha = hashlib.sha256((repo / "build" / "S3-Gate.elf").read_bytes()).hexdigest()
     sim = Sim("127.0.0.1", e["port"], "E12", fw="0202020202020202")
     sim.new_fw, sim.e2e_wait = elf_sha[:16], 1.5
+    sim.on_applied = lambda: e["bridge"].close()
     try:
         sim.metric()
         [r] = call(e, ("push_ota", {"device": "E12", "build_dir": str(repo / "build")}))

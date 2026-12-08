@@ -69,7 +69,9 @@ class Sim:
         self.e2e_wait = 10.0  # 新固件自检等 bridge 回 e2e_ack 的秒数（真固件是开机 120 秒内，docs/devlink.md 第 4 节）
         self._e2e_sid: int | None = None  # 正在等的 e2e_ack 的 sid
         self._e2e_got = threading.Event()
-        self.ota_result: str | None = None  # 最近一次 OTA 的结局：valid / no_e2e_ack / rollback（测试等它）
+        self.ota_result: str | None = None  # 最近一次 OTA 的结局：valid / no_e2e_ack / rollback / no_mac（测试等它）
+        self.pre_wait = 30.0  # 切换前等 Mac 回 e2e_ack 的秒数，等不到停在待切换（真固件一直等，dl_ota_sm.h）
+        self.on_applied = None  # 可选：切换后、新固件开机前调用（测试用它模拟 Mac 在切换后睡着）
         self.new_fw: str | None = None
         self.fw_of = None  # 可选：bin 字节 -> 新固件 fw（测试里按假构建的规则算）
         self.ota_key: bytes | None = None  # 设了就像固件一样核对 ota 命令的 sig，不对回 reject
@@ -197,6 +199,18 @@ class Sim:
             return
         self.event({"ev": "ack", "op": op})
 
+    def _wait_e2e(self, sid, wait: float, pre: bool = False) -> bool:
+        """发 e2e 请求（pre 时每秒再发一次，像固件待切换时一直问），等 sid 对得上的 e2e_ack，最多 wait 秒。"""
+        self._e2e_got.clear()
+        self._e2e_sid = sid
+        end = time.time() + wait
+        got = False
+        while not got and time.time() < end:
+            self.event({"ev": "e2e", "sid": sid, "pre": 1} if pre else {"ev": "e2e", "sid": sid})
+            got = self._e2e_got.wait(min(1.0, end - time.time()) if pre else wait)
+        self._e2e_sid = None
+        return got
+
     def _do_ota(self, j: dict) -> None:
         sid = j.get("sid")
         if self.ota_key is not None:
@@ -218,7 +232,13 @@ class Sim:
         self.event({"ev": "ota", "st": "ready", "pct": 100, "sid": sid})
         if self.ota_outcome == "none":
             return
+        # 同固件 dl_ota_sm：切换前先问 Mac 在不在（e2e 带 pre），收到 sid 对得上的 e2e_ack 才切
+        if not self._wait_e2e(sid, self.pre_wait, pre=True):
+            self.ota_result = "no_mac"
+            return
         self.event({"ev": "ota", "st": "applied", "pct": 100, "sid": sid})
+        if self.on_applied:
+            self.on_applied()
         old = self.fw
         self.fw = self.new_fw or (self.fw_of(data) if self.fw_of else "sim" + j["sha256"][:13])
         time.sleep(0.2)
@@ -226,11 +246,7 @@ class Sim:
         self.boot(reset="sw", ota_state="pending_verify", sid=sid)
         if self.ota_outcome == "valid":
             # 同固件自检：发 e2e 请求，等 Mac 回 sid 对得上的 e2e_ack 才转正，等不到就回滚
-            self._e2e_got.clear()
-            self._e2e_sid = sid
-            self.event({"ev": "e2e", "sid": sid})
-            got = self._e2e_got.wait(self.e2e_wait)
-            self._e2e_sid = None
+            got = self._wait_e2e(sid, self.e2e_wait)
             self.metric()
             if got:
                 self.event({"ev": "valid", "sid": sid})

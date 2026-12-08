@@ -158,6 +158,12 @@ def test_e2e_request_gets_ack_with_same_sid(br):
     assert sessions(br) == {7: "applied"}
 
 
+def test_pre_switch_ping_gets_ack(br):
+    """待切换的固件问 Mac 在不在（e2e 带 pre）：一样回 e2e_ack、带同一个 sid。"""
+    br.ev("D1", {"ev": "e2e", "sid": 9, "pre": 1})
+    assert br.pending_jobs == [("e2e_ack", 9)]
+
+
 def test_e2e_request_without_sid_acks_zero(br):
     """没有会话号的待验证开机（不是 WiFi OTA 来的）：按 sid 0 回。"""
     br.ev("D1", {"ev": "e2e"})

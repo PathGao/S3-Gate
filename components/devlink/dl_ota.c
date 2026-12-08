@@ -62,7 +62,7 @@ static void report(const dl_ota_out_t *r, uint32_t sid)
         break;
     case DL_OTA_SHOW:
         dl_ota_event(sid, "ready");
-        ESP_LOGI(TAG, "新固件就绪，等安静时刻切换");
+        ESP_LOGI(TAG, "新固件就绪，等安静时刻、Mac 在线时切换");
         break;
     default:
         break;
@@ -355,16 +355,25 @@ static void apply(uint32_t sid)
     esp_restart();
 }
 
-void dl_otax_tick(int64_t now, const char *busy)
+const char *dl_otax_mac_ack(uint32_t sid, int64_t now)
 {
     xSemaphoreTake(s_mux, portMAX_DELAY);
-    dl_ota_out_t r = dl_ota_tick(&s_sm, now, busy != NULL);
+    const char *e = dl_ota_mac_ack(&s_sm, sid, now);
+    xSemaphoreGive(s_mux);
+    return e;
+}
+
+void dl_otax_tick(int64_t now, const char *busy, bool phone)
+{
+    xSemaphoreTake(s_mux, portMAX_DELAY);
+    dl_ota_out_t r = dl_ota_tick(&s_sm, now, busy != NULL, phone);
     uint32_t sid = s_sm.sid;
     if (r.act == DL_OTA_BEGIN) s_need_run = true;
     bool run = s_need_run && s_sm.st == DL_OTA_RECV && !atomic_load(&s_task_on);
     if (run) s_need_run = false;
     xSemaphoreGive(s_mux);
     report(&r, sid);
+    if (r.act == DL_OTA_PING) dl_event("{\"ev\":\"e2e\",\"sid\":%lu,\"pre\":1}", (unsigned long)sid);
     if (run) {
         atomic_store(&s_task_on, true);
         if (xTaskCreatePinnedToCore(ota_task, "dl_ota", TASK_STACK, NULL, TASK_PRIO, NULL, 0) != pdPASS) {

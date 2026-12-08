@@ -298,9 +298,11 @@ class Bridge:
         elif ev == "e2e":
             # 待验证的新固件在问「回路通不通」：收到就回 e2e_ack，带同一个 sid（没有 sid 的按 0）。
             # 不查会话状态：回不回只取决于这条上行有没有到 Mac，固件自己核 sid、决定收不收
+            # 带 pre 的是待切换的固件在问「Mac 在不在」（每 10 秒一条），照样回，但不打 E2E 行，免得刷屏
             sid = _sid(j) or 0
             self.pending_jobs.append(("e2e_ack", sid))
-            emit("E2E", dev=dev, sid=sid)
+            if not j.get("pre"):
+                emit("E2E", dev=dev, sid=sid)
         elif ev == "valid":
             fw = j.get("fw") or self._last_fw(dev)
             sess = self._valid_session(dev, _sid(j), fw)

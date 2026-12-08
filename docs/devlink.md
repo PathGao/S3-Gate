@@ -50,7 +50,7 @@ EVENT：
 | `boot` | `reset`、`fw`（elf sha 前 16 位）、`ota_state`、`part`；回滚后多 `rollback`（原因）；OTA 后第一次开机多 `sid` | 每次开机。`sid` 是切过去的那次 OTA 会话号（NVS 里记的），新固件待验证的第一次开机、以及被回滚后旧固件的那次开机才带 |
 | `ota` | `st`、`sid`，另按 `st` 带：`recv` 带 `pct`；`retry` 带 `reason`、`try`；`abort` 带 `reason`；`selftest_err` 带 `step`（`mark` 或 `rollback`）、`err`（esp_err 名字） | `st` 取 `recv`、`ready`、`applied`、`retry`、`abort`、`selftest_err`。每条都带当前 OTA 会话的 `sid`，接收端按它对会话，不按「设备最新一轮」猜 |
 | `valid` | OTA 后第一次开机时带 `sid`；`phone_ms`、`ack_ms`、`wifi_ms`：手机连回来、收到 `e2e_ack`、连上热点时的开机毫秒（-1 = 不要求或没等过；没有 `sid` 时不带 `wifi_ms`） | 新固件自检通过、确认写成功以后 |
-| `e2e` | `sid`（这次 OTA 的会话号，没有就是 0） | 新固件待验证、手机连着、还没收到 `e2e_ack` 时，每 10 秒一条（第 4 节） |
+| `e2e` | `sid`（这次 OTA 的会话号，没有就是 0）；`pre`：1 = 切换前问 Mac 在不在 | 新固件待验证、手机连着、还没收到 `e2e_ack` 时，每 10 秒一条；新固件下好待切换、手机连着时也每 10 秒一条，带 `pre`（第 4 节） |
 | `ack` / `reject` | `op`；`reject` 带 `reason`；`op` 是 `ota` 的 `reject` 带 `sid` | 每条命令回一个 |
 | `auto_mark` | `id`、`t`、`why`（`panic`、`int_wdt`、`task_wdt`、`wdt`、`log_errors`、`heap_low`、`phone_drop_moving`） | 自动标记 |
 | `mark` | `id`、`t` | 人打的标记 |
@@ -80,7 +80,7 @@ EVENT：
 | `ota` | `url`（只收 `http://`）、`size`、`sha256`（64 位十六进制）、`sid`（数字或全数字字符串）、`sig`（64 位十六进制，见下） | 先核签名，不对 reject `sig`。再开 WiFi → HTTP 下载到空闲 OTA 分区 → 核对 sha256 → 关 WiFi → 等安静时刻自动切换。失败退避重试，最多 3 次 |
 | `ota_cancel` | 无 | 放弃 |
 | `cd_ack` | 无 | Mac 确认收到崩溃转储，圆屏擦掉 coredump 分区 |
-| `e2e_ack` | `sid`（数字或全数字字符串） | 新固件自检的端到端确认（第 4 节）。只由 bridge 收到 `e2e` 事件时自动回，MCP 的 `send` 不发。不在等确认回 reject `idle`，`sid` 对不上回 reject `sid` |
+| `e2e_ack` | `sid`（数字或全数字字符串） | 新固件自检的端到端确认，也是切换前「Mac 在线」的确认（第 4 节）。只由 bridge 收到 `e2e` 事件时自动回，MCP 的 `send` 不发。既不在自检也不在待切换回 reject `idle`，`sid` 对不上回 reject `sid` |
 
 圆屏对每条命令回一个 EVENT `{"ev":"ack","op":…}` 或 `{"ev":"reject",…}`。
 
@@ -113,11 +113,12 @@ App 的 MQTT client id 是 `s3g-app-<id>`。没网时把上行帧落盘排队（
   4. 这次开机是 WiFi OTA 之后（NVS 里有 `sid`）：收到 `e2e_ack` 以后试连热点，拿到 IP 才算过。下载固件时热点是开着的，现在连不上说明新固件把 WiFi 弄坏了，以后的 OTA 也会下载不了。最多试 2 次（每次最多等 20 秒），都不行回滚 `no_wifi`。连上马上断开、deinit，和 OTA 下载完的做法一样：WiFi 平时不开，省电，也不和 BLE 分射频。先等确认再开 WiFi，免得在手机重连、等确认时抢射频。USB 刷的固件不是待验证，不走自检；没有 `sid` 的待验证开机不要求 WiFi。
   5. 开机 180 秒还没通过就回滚：WiFi 那条没过是 `no_wifi`，否则 `selftest_timeout`（比如界面一直不稳）。不会一直待验证。时间预算：手机最晚 90 秒连回来，确认最晚 120 秒到，两次 WiFi 最多约 45 秒，合计约 165 秒，留 15 秒余量。
   崩溃重启时 bootloader 自动回到旧固件。下次开机的 `boot` 事件 `rollback` 字段写明原因：`no_phone_90s`、`no_e2e_ack`、`no_wifi`、`selftest_timeout`、`mark_failed`、`boot_failed`（没跑到自检就重启了）。通过时 `valid` 事件带各项满足的时刻（`phone_ms`、`ack_ms`、`wifi_ms`），用来调这些窗口。
-- `e2e_ack` 不签名。它只能让一个已经验过签（`ota` 命令的 `sig`）、正在自检的固件转正，附近有人伪造它的最坏结果是「本该回滚的没回滚」，不能让圆屏装上别的固件。
-- 端到端确认要求 bridge 在跑。Mac 睡着或 bridge 没跑时，新固件等不到确认会在开机 120 秒时回滚（原因 `no_e2e_ack`），醒来后 bridge 从 broker 补收，认出回滚。新固件可能在推送很久以后的安静时刻才切换，那时 Mac 也要醒着。
+- `e2e_ack` 不签名。它只能让一个已经验过签（`ota` 命令的 `sig`）、正在自检的固件转正，或让一个验过签、待切换的固件早点切换，附近有人伪造它的最坏结果是「本该回滚的没回滚」或「Mac 不在时切了、之后回滚」，不能让圆屏装上别的固件。
+- 端到端确认要求 bridge 在跑。Mac 睡着或 bridge 没跑时，新固件等不到确认会在开机 120 秒时回滚（原因 `no_e2e_ack`），醒来后 bridge 从 broker 补收，认出回滚。
+- 所以切换前先确认 Mac 在线（2026-12-08 定）：新固件下好、校验过以后，手机连着时圆屏每 10 秒发一条 EVENT `{"ev":"e2e","sid":N,"pre":1}`，bridge 照常回 `e2e_ack`（不打 `DEVLINK E2E` 行）。最近 30 秒内收到过才切换。Mac 一直不在就一直等，不过期，醒来回了确认再切。这样推送后 Mac 睡着，好固件不会因为等不到确认被回滚、触发 autopilot 熔断。切完 Mac 马上睡着的那几十秒仍会回滚。
 - 写确认失败时不报 `valid`，发 `{"ev":"ota","st":"selftest_err","step":"mark",…}`，下一秒重试，连续 3 次失败就回滚。回滚接口失败返回时发 `step":"rollback"` 的 `selftest_err`，下一秒重试，连续 3 次失败就直接重启（待验证的固件不确认就重启，bootloader 会退回旧固件）。
 - 救命代码只能由人审核后手动推送：OTA 下载和切换、签名验证、自检判定、帧编解码、命令解析（`components/devlink/` 的 `dl_ota*`、`dl_sig*`、`dl_valid*`、`dl_frame*`、`dl_cmd*`、`dl_evfmt*`、`devlink.c`、`Kconfig`），以及 `main/ble.c` 里 devlink 的分流。autopilot 改了这些推不出去（第 6 节）。
-- 自动切换，不要人确认。下载校验完以后等「安静时刻」：导航中离路口 ≥ 500 米、没有弹出层（来电、配对）、3 秒内没碰屏。满足就设启动分区并重启。
+- 自动切换，不要人确认。下载校验完以后等「安静时刻」：导航中离路口 ≥ 500 米、没有弹出层（来电、配对）、3 秒内没碰屏；还要 Mac 在线（上一条）。都满足就设启动分区并重启。
 - devlink 发起的重启（OTA、reboot 命令）跳过主页 3 秒倒数，直接进上次的表盘。
 - 固件文件放 VPS 的 HTTP 目录，文件名是 sha256。HTTP 不加密，完整性靠 sha256：sha256 经 MQTT（TLS）和 BLE 送到圆屏，下载完逐字节核对，不对就丢弃。sha256 和地址是不是 Mac 发的，靠 ota 命令的 `sig`（第 2 节）。
 - 失败（热点连不上、HTTP 错、长度或 sha256 不对、卡住 30 秒）分别隔 20、40、60 秒重试，每次发 `st:"retry"`，第 4 次失败发 abort。NVS 里没存热点时直接 reject `no wifi`。

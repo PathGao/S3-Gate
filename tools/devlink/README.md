@@ -59,7 +59,7 @@ DEVLINK OVERSIZE dev=AB12 what=voice|core bytes=<声明的长度> limit=<上限>
 几条处理规则：
 
 - OTA 事件、`valid`、OTA 后的 `boot`、ota 的 `reject` 都带 `sid`，bridge 按 `sid` 找会话；没有 `sid` 才退回这台设备最新的会话。`valid` 没带 `sid` 时找推送的 fw 就是现在跑的 fw、还没结束的那次（中间 `ready`/`applied` 丢了也认）。
-- `e2e` 事件（新固件自检在问回路通不通）：bridge 提交后马上回 `{"op":"e2e_ack","sid":<同一个 sid>}`，打一行 `DEVLINK E2E`。bridge 不跑，新固件等不到确认会回滚（`no_e2e_ack`），所以推固件、新固件切换时 bridge 都要在跑。MCP 的 `send` 不发 `e2e_ack`。
+- `e2e` 事件（新固件自检在问回路通不通）：bridge 提交后马上回 `{"op":"e2e_ack","sid":<同一个 sid>}`，打一行 `DEVLINK E2E`。bridge 不跑，新固件等不到确认会回滚（`no_e2e_ack`）。带 `pre` 的 `e2e` 是下好待切换的固件在问 Mac 在不在：照样回，不打行；没回就不切换，一直等。MCP 的 `send` 不发 `e2e_ack`。
 - 判重复在判重启之前：同一 type 的 seq 和上一帧相同就丢弃（QoS1 重投、App 补发）。只有 seq=0 且内容和上一帧不同才算新开机（上次开机这个 type 只发出 seq=0 就崩了）。
 - 语音结束帧声明超过 300000 字节（30 秒 × 8000 字节再留 25%）、转储结束帧声明超过 256 KB（coredump 分区大小）时整段丢弃，记一条 `_oversize` 事件，不按声明分配内存；转储这种情况不回 `cd_ack`。
 - 转储文件是 coredump 分区的原始数据（24 字节头 + ELF + 填充 + CRC32），用 `esp_coredump --core-format raw` 解析。
