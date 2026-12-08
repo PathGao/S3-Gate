@@ -39,11 +39,11 @@ bool mapfc_head(const uint8_t *p, size_t n, mapfc_head_t *h)
     h->ncol = rd16(p + 40);
     // p[42..43] 保留
     bool cls = h->fmt == MAPFC_FMT_CLS4_DEFLATE;
-    if ((h->fmt != MAPFC_FMT_IDX8_DEFLATE && !cls) || !h->tok || !h->w || !h->h || h->w > MAPFC_MAX_SIDE || h->h > MAPFC_MAX_SIDE ||
+    if ((h->fmt != MAPFC_FMT_IDX8_DEFLATE && !cls && h->fmt != MAPFC_FMT_MIX8_DEFLATE) || !h->tok || !h->w || !h->h || h->w > MAPFC_MAX_SIDE || h->h > MAPFC_MAX_SIDE ||
         (uint32_t)h->w * h->h > MAPFC_MAX_PX || h->au >= h->w || h->av >= h->h || !h->ncol || h->ncol > (cls ? 16 : 256) ||
         !h->mmx || !h->mmy || h->brg_x10 >= 3600)
         return false;
-    size_t pl = cls ? 0 : (size_t)h->ncol * 2;   // fmt 2 不带调色板
+    size_t pl = cls ? 0 : (size_t)h->ncol * 2;   // fmt 2 不带调色板；fmt 1 调色板、fmt 3 混色表每条 2 字节
     if (n - hl < pl + 2) return false;   // 至少要有调色板和两字节压缩流
     h->pal = cls ? NULL : p + hl;
     h->z = p + hl + pl;
@@ -182,10 +182,12 @@ bool mapfc_store(mapfc_t *f, const mapfc_head_t *h, int64_t now_ms, void *(*allo
         f->cap = f->px ? need : 0;
         if (!f->px) return false;
     }
-    if (h->fmt == MAPFC_FMT_CLS4_DEFLATE) {
+    if (mapfc_classy(h->fmt)) {
         // 手机已经按分块顺序排好：直接解进 px，不要环形缓冲
         if (!inflate_run(h, f->px, NULL, NULL)) return false;
         memset(f->pal, 0, sizeof f->pal);
+        if (h->fmt == MAPFC_FMT_MIX8_DEFLATE)
+            for (int i = 0; i < h->ncol; i++) f->pal[i] = rd16(h->pal + 2 * i);
     } else {
         // 解码要分段（环形缓冲）才能按块重排：多占 32 KB 临时内存，和校验那一遍一样；常驻内存不变（正好 w×h）
         tiler_t T = {f->px, h->w, h->h};
@@ -226,7 +228,7 @@ void mapfc_xform_k(const mapfc_head_t *h, float x, float y, float hdg, float k, 
 
 mapfc_why_t mapfc_interim(const mapfc_t *f, uint16_t gtok, int pos_frame, float x, float y, int64_t now_ms)
 {
-    if (!f->have || f->h.fmt != MAPFC_FMT_CLS4_DEFLATE || f->h.tok == gtok) return MAPFC_STYLE;
+    if (!f->have || !mapfc_classy(f->h.fmt) || f->h.tok == gtok) return MAPFC_STYLE;
     return mapfc_usable(f, f->h.tok, f->h.tok, pos_frame, x, y, now_ms);
 }
 
@@ -239,7 +241,7 @@ float mapfc_interim_k(const mapfc_head_t *h, float m_px)
 mapfc_why_t mapfc_usable(const mapfc_t *f, uint16_t tok, uint16_t gtok, int pos_frame, float x, float y, int64_t now_ms)
 {
     if (!f->have) return MAPFC_NONE;
-    if (f->h.tok != (f->h.fmt == MAPFC_FMT_CLS4_DEFLATE ? gtok : tok)) return MAPFC_STYLE;
+    if (f->h.tok != (mapfc_classy(f->h.fmt) ? gtok : tok)) return MAPFC_STYLE;
     if (f->h.frame != pos_frame) return MAPFC_FRAME;
     if (now_ms - f->t_ms > MAPFC_MAX_AGE_MS) return MAPFC_OLD;
     mapfc_xf_t xf;
@@ -252,7 +254,7 @@ void mapfc_push(mapfc_t *cur, mapfc_t *old, mapfc_t *fresh, void (*fr)(void *))
 {
     if (old->px) fr(old->px);
     memset(old, 0, sizeof *old);
-    bool keep = cur->have && cur->h.fmt == MAPFC_FMT_CLS4_DEFLATE && fresh->h.fmt == MAPFC_FMT_CLS4_DEFLATE &&
+    bool keep = cur->have && mapfc_classy(cur->h.fmt) && mapfc_classy(fresh->h.fmt) &&
                 cur->h.tok == fresh->h.tok && cur->h.frame == fresh->h.frame;
     if (keep) {
         *old = *cur;
@@ -325,6 +327,11 @@ uint32_t mapfc_mix(uint32_t a, uint32_t b, uint32_t t)
         o |= ((x * (256 - t) + y * t + 128) >> 8) << s;
     }
     return o;
+}
+
+void mapfc_mix_pal(const uint32_t cls[MAPFC_NCLS], const uint16_t *mix, int n, uint32_t *out)
+{
+    for (int i = 0; i < n; i++) out[i] = mapfc_mix(cls[mix[i] & 15], cls[mix[i] >> 4 & 15], mix[i] >> 8);
 }
 
 uint16_t mapfc_to565(uint32_t c)

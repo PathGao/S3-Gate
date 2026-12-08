@@ -14,6 +14,8 @@ import kotlin.math.sqrt
  * 全彩地图帧（'M' type 5，协议 2.15）的纯函数部分：照仪表回报的样式（G,MS）定图片尺寸和锚点；两种格式：
  * - fmt 2（仪表报能力位 15 时）：高德截图的每个像素分成一个语义类别（[Cls]：地面、道路、楼顶、楼侧……），每像素 4 位，
  *   按 16×16 分块的顺序排（[pack4]），压成 raw deflate（[payload4]）。颜色由表盘自己的 16 色调色板定，一帧所有配色通用
+ * - fmt 3（仪表报能力位 20 时）：每个像素是「两类 + 比例」（[ClassifyMix]），边上的过渡像素保住高德的抗锯齿；一帧用到的
+ *   组合列成最多 256 条的混色表（[MixTable]），像素存 8 位下标（[pack8]、[payload8]）。颜色仍由表盘的 16 色定
  * - fmt 1（老固件）：把截图换成表盘的颜色，量化成 8 位调色板，压成 raw deflate（[payload]）
  * 什么时候重出一帧（[Planner]）。出图（高德虚拟屏）在 App 的 FcFeeder。
  *
@@ -25,6 +27,7 @@ object FullColor {
     const val HDR = 44
     const val FMT_IDX8_DEFLATE = 1
     const val FMT_CLS4_DEFLATE = 2
+    const val FMT_MIX8_DEFLATE = 3
     /** 仪表上限（main/mapfc.h） */
     const val MAX_SIDE = 640
     const val MAX_PX = 640 * 512
@@ -44,7 +47,7 @@ object FullColor {
         // 楼块要高德 zoom 约 16.5 以上才画，这两个表盘的比例尺是 0.42 m/px（dial.c，约 zoom 17）。目标颜色：
         // 暗色地面 #26313E、楼顶 #323E4E、侧面更暗；浅色楼顶近白、侧面 #A8A3A0–#C4C3C1
         "darkmap" -> Spec(45, true, top = 0.18f, side = 0.40f, topTo = 0x7A90B0)   // 暗色 3D：深蓝灰楼块，楼顶 #384656，侧面更暗
-        "lightmap" -> Spec(45, true, top = 1f, side = 0.24f, topTo = 0xF0F0F0)     // 浅色 3D：白灰楼块，楼顶 #F0F0F0，侧面浅灰
+        "lightmap", "ringmap" -> Spec(45, true, top = 1f, side = 0.24f, topTo = 0xF0F0F0)   // 浅色 3D：白灰楼块，楼顶 #F0F0F0，侧面浅灰
         "junction" -> Spec(35, false)                              // 2.5D 路口：斜看、没楼块
         else -> Spec(0, false)
     }
@@ -354,6 +357,113 @@ object FullColor {
             }
         }
     }
+    // ---- 混色（fmt 3）----
+
+    /**
+     * 一个像素的混色码：类 a、类 b、b 占的比例 q（0–[Q] 级）。纯色是 a == b、q == 0。
+     * 码 = a | b << 4 | q << 8，a ≤ b（q 跟着翻过来），同一种混法只有一个码
+     */
+    object Mix {
+        const val Q = 16
+        fun pure(c: Int) = c or (c shl 4)
+        fun of(a: Int, b: Int, q: Int): Int = when {
+            a == b || q <= 0 -> pure(a)
+            q >= Q -> pure(b)
+            a < b -> a or (b shl 4) or (q shl 8)
+            else -> b or (a shl 4) or ((Q - q) shl 8)
+        }
+        fun a(m: Int) = m and 15
+        fun b(m: Int) = m shr 4 and 15
+        fun q(m: Int) = m shr 8
+        /** 占比多的那一类 */
+        fun main(m: Int) = if (q(m) * 2 <= Q) a(m) else b(m)
+    }
+
+    /**
+     * 截图分混色（[Classify] 的混色版）：离某个源色很近的是纯色；否则找最近的源色线段 a–b，按投影位置 t 记成「a、b、t」，
+     * t 量化成 [Mix.Q] 级。不再把过渡像素硬归到某一类，仪表按表盘颜色重新混出来，边缘和高德原图一样平滑
+     */
+    class ClassifyMix(guessBuildings: Boolean = true) {
+        private val keys = CLS_KEYS.filter { guessBuildings || !Cls.isBuilding(it.second) }
+        private val cache = HashMap<Int, Int>()
+
+        fun map(rgb: Int): Int = cache.getOrPut(rgb and 0xFFFFFF) { compute(rgb and 0xFFFFFF) }
+
+        fun apply(argb: IntArray): IntArray = IntArray(argb.size) { map(argb[it]) }
+
+        private fun compute(p: Int): Int {
+            val pr = (p shr 16 and 0xFF).toFloat(); val pg = (p shr 8 and 0xFF).toFloat(); val pb = (p and 0xFF).toFloat()
+            var a = 0; var ad = Float.MAX_VALUE
+            for (i in keys.indices) {
+                val c = keys[i].first
+                val dr = (c shr 16 and 0xFF) - pr; val dg = (c shr 8 and 0xFF) - pg; val db = (c and 0xFF) - pb
+                val d = dr * dr + dg * dg + db * db
+                if (d < ad) { ad = d; a = i }
+            }
+            if (ad <= 3f * 2 * 2) return Mix.pure(keys[a].second)
+            var bi = -1; var bj = -1; var bd = Float.MAX_VALUE; var bt = 0f
+            for (i in keys.indices) for (j in i + 1 until keys.size) {
+                val ar = (keys[i].first shr 16 and 0xFF).toFloat(); val ag = (keys[i].first shr 8 and 0xFF).toFloat(); val ab = (keys[i].first and 0xFF).toFloat()
+                val vx = (keys[j].first shr 16 and 0xFF) - ar; val vy = (keys[j].first shr 8 and 0xFF) - ag; val vz = (keys[j].first and 0xFF) - ab
+                val l2 = vx * vx + vy * vy + vz * vz
+                if (l2 == 0f) continue
+                val t = (((pr - ar) * vx + (pg - ag) * vy + (pb - ab) * vz) / l2).coerceIn(0f, 1f)
+                val ex = ar + vx * t - pr; val ey = ag + vy * t - pg; val ez = ab + vz * t - pb
+                val d = ex * ex + ey * ey + ez * ez
+                if (d < bd) { bd = d; bi = i; bj = j; bt = t }
+            }
+            if (bi < 0 || bd > 20f * 20f) return Mix.pure(keys[a].second)
+            return Mix.of(keys[bi].second, keys[bj].second, (bt * Mix.Q).roundToInt())
+        }
+    }
+
+    /**
+     * 楼块掩膜标进混色（[paintCls] 的混色版）：楼的类别同 [paintCls]；楼边半透明的像素记成「底下那类、楼、覆盖比例」，
+     * 不再分「算楼 / 楼边 / 不动」三档
+     */
+    fun paintMix(mix: IntArray, m: Buildings.Mask, with: IntArray) {
+        require(mix.size == m.alpha.size && with.size == mix.size)
+        for (i in mix.indices) {
+            val a = m.alpha[i].toInt() and 0xFF
+            if (a == 0) continue
+            val dk = m.dark[i].toInt() and 0xFF
+            val c = when {
+                dk == 0 -> if (pinkish(with[i])) Cls.ROOF_SP else Cls.ROOF
+                dk < SIDE_LIT_MAX -> Cls.SIDE_LIT
+                dk < SIDE_MID_MAX -> Cls.SIDE_MID
+                else -> Cls.SIDE_DARK
+            }
+            mix[i] = Mix.of(Mix.main(mix[i]), c, (a * Mix.Q + 127) / 255)
+        }
+    }
+
+    /**
+     * 一帧的混色表：[table] 每条 2 字节（低字节 a | b << 4，高字节 t，0–255 是 b 的比例，同固件 mapfc_mix_pal），
+     * [idx] 每像素一个下标（按行）。用到的组合超过 256 种时比例分级减半再试（16 → 8 → 4 → 2 → 1 级，1 级就只剩纯色）
+     */
+    class MixTable(val table: IntArray, val idx: ByteArray)
+
+    fun mixTable(mix: IntArray): MixTable {
+        var levels = Mix.Q
+        while (true) {
+            val code = HashMap<Int, Int>()
+            val keyOf = IntArray(mix.size)
+            for (i in mix.indices) {
+                val m = mix[i]
+                val q = (Mix.q(m) * levels + Mix.Q / 2) / Mix.Q   // 0..levels
+                val k = Mix.of(Mix.a(m), Mix.b(m), q * Mix.Q / levels)
+                keyOf[i] = k
+                if (!code.containsKey(k)) code[k] = code.size
+            }
+            if (code.size <= 256 || levels == 1) {
+                val table = IntArray(code.size)
+                code.forEach { (k, i) -> table[i] = (Mix.a(k) or (Mix.b(k) shl 4)) or ((Mix.q(k) * 256 / Mix.Q).coerceAtMost(255) shl 8) }
+                return MixTable(table, ByteArray(mix.size) { code[keyOf[it]]!!.toByte() })
+            }
+            levels /= 2
+        }
+    }
+
     /** 楼侧暗度（0–255）分层：小于它算亮面、中间；其余暗面。仪表调色板里亮面、中间、暗面是往背光色混 1/2、3/4、1 */
     const val SIDE_LIT_MAX = 160
     const val SIDE_MID_MAX = 224
@@ -385,6 +495,14 @@ object FullColor {
             val c = cls[v * w + u].toInt() and 15
             out[o shr 1] = (out[o shr 1].toInt() or (c shl ((o and 1) * 4))).toByte()
         }
+        return out
+    }
+
+    /** 每像素 8 位，按仪表的分块顺序排（同 [pack4]，一个像素一字节） */
+    fun pack8(idx: ByteArray, w: Int, h: Int): ByteArray {
+        require(idx.size == w * h)
+        val out = ByteArray(w * h)
+        for (v in 0 until h) for (u in 0 until w) out[tileOff(w, h, u, v)] = idx[v * w + u]
         return out
     }
 
@@ -458,6 +576,18 @@ object FullColor {
         val o = ByteArrayOutputStream()
         header(o, m, FMT_CLS4_DEFLATE, gtok, Cls.N)
         deflate(o, pack4(cls, m.geo.w, m.geo.h))
+        return o.toByteArray()
+    }
+
+    /**
+     * fmt 3 载荷：44 字节头（tok = 视角号 [gtok]，颜色数一栏 = 混色表条数）+ 混色表（每条 2 字节）+ raw deflate 的 8 位下标（[pack8]）
+     */
+    fun payload8(m: Meta, gtok: Int, t: MixTable): ByteArray {
+        require(t.idx.size == m.geo.w * m.geo.h && t.table.size in 1..256)
+        val o = ByteArrayOutputStream()
+        header(o, m, FMT_MIX8_DEFLATE, gtok, t.table.size)
+        t.table.forEach { o.write(it and 0xFF); o.write(it shr 8 and 0xFF) }
+        deflate(o, pack8(t.idx, m.geo.w, m.geo.h))
         return o.toByteArray()
     }
 

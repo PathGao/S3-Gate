@@ -98,7 +98,7 @@ static void test_head_inflate(void)
 
     // 头不认：格式、尺寸超限、锚点出图、样式号 0、长度不够
     n = frame(buf, 44, 40, 30, 20, 20, 0, 1000, 4, 3);
-    buf[1] = 3;
+    buf[1] = 4;
     CHECK(!mapfc_head(buf, n, &h));
     buf[1] = 1;
     put16(buf + 32, 641);
@@ -305,6 +305,95 @@ static void test_cls4(void)
     CHECK_EQ(mapfc_usable(&f, 0x2222, 0x4242, 7, 100, 200, 1000), MAPFC_OK);
     CHECK_EQ(mapfc_usable(&f, 0x4242, 0x4343, 7, 100, 200, 1000), MAPFC_STYLE);
     mapfc_free(&f, free);
+}
+
+// ---- fmt 3：8 位混色下标 + 混色表 ----
+// 按分块顺序排、一个像素一字节，同手机 FullColor.pack8。下标 idx(u, v) = (u * 3 + v * 5) % ncol，
+// 混色表第 i 条：类 a = i % 16、类 b = (i + 1) % 16、t = i * 7 % 256
+static size_t frame8(uint8_t *p, int w, int h, int ncol, int maxidx, uint8_t **idx_out)
+{
+    memset(p, 0, 44);
+    p[0] = 44;
+    p[1] = MAPFC_FMT_MIX8_DEFLATE;
+    put16(p + 2, 0x4242);
+    put16(p + 4, 7);
+    put32(p + 6, 1000);
+    put32(p + 10, 2000);
+    put16(p + 24, 1000);
+    put16(p + 26, 1000);
+    put16(p + 32, w);
+    put16(p + 34, h);
+    put16(p + 40, ncol);
+    size_t n = 44;
+    for (int i = 0; i < ncol; i++, n += 2) p[n] = (uint8_t)(i % 16 | (i + 1) % 16 << 4), p[n + 1] = (uint8_t)(i * 7 % 256);
+    uint8_t *idx = malloc((size_t)w * h), *pk = malloc((size_t)w * h);
+    for (int v = 0; v < h; v++)
+        for (int u = 0; u < w; u++) {
+            uint8_t k = (uint8_t)((u * 3 + v * 5) % (maxidx + 1));
+            idx[(size_t)v * w + u] = k;
+            pk[mapfc_tile_off(w, h, u, v)] = k;
+        }
+    n += deflate_raw(pk, (size_t)w * h, p + n, 1 << 20);
+    free(pk);
+    if (idx_out) *idx_out = idx;
+    else free(idx);
+    return n;
+}
+
+static void test_mix8(void)
+{
+    static const int WH[][2] = {{40, 30}, {17, 1}, {33, 17}, {530, 530}};
+    for (size_t k = 0; k < sizeof WH / sizeof WH[0]; k++) {
+        int w = WH[k][0], h = WH[k][1];
+        uint8_t *idx;
+        size_t n = frame8(buf, w, h, 200, 199, &idx);
+        mapfc_head_t hd;
+        CHECK(mapfc_head(buf, n, &hd));
+        CHECK(hd.fmt == MAPFC_FMT_MIX8_DEFLATE && hd.pal == buf + 44 && hd.ncol == 200);
+        CHECK(mapfc_classy(hd.fmt));
+        CHECK_EQ(mapfc_bytes(&hd), (size_t)w * h);
+        CHECK(mapfc_inflate(&hd, NULL));
+        mapfc_t f = {0};
+        CHECK(mapfc_store(&f, &hd, 0, a, free));
+        int bad = 0;
+        for (int v = 0; v < h; v++)
+            for (int u = 0; u < w; u++)
+                if (mapfc_idx(&f, mapfc_tile_off(w, h, u, v)) != idx[(size_t)v * w + u]) bad++;
+        CHECK_EQ(bad, 0);   // 往返：手机已按分块排好，原样解出
+        CHECK_EQ(f.pal[5], 5 | 6 << 4 | 35 << 8);   // 混色表照存
+        CHECK_EQ(f.pal[199], 7 | 8 << 4 | (199 * 7 % 256) << 8);
+        CHECK_EQ(f.pal[200], 0);
+        mapfc_free(&f, free);
+        free(idx);
+    }
+    // 下标超出混色表：声明 10 条、发了 11 种下标
+    mapfc_head_t h;
+    size_t n = frame8(buf, 40, 30, 10, 10, NULL);
+    CHECK(mapfc_head(buf, n, &h) && !mapfc_inflate(&h, NULL));
+    n = frame8(buf, 40, 30, 11, 10, NULL);
+    CHECK(mapfc_head(buf, n, &h) && mapfc_inflate(&h, NULL));
+    // 表长超过 256 不认；表没发全不认
+    put16(buf + 40, 257);
+    CHECK(!mapfc_head(buf, n, &h));
+    put16(buf + 40, 11);
+    CHECK(!mapfc_head(buf, 44 + 2 * 11, &h));
+
+    // 能不能用：和 fmt 2 一样比视角号，不比样式号（颜色在表盘）
+    mapfc_t f = {0};
+    n = frame8(buf, 40, 30, 16, 15, NULL);
+    CHECK(mapfc_head(buf, n, &h) && mapfc_store(&f, &h, 1000, a, free));
+    CHECK_EQ(mapfc_usable(&f, 0x1111, 0x4242, 7, 100, 200, 1000), MAPFC_OK);
+    CHECK_EQ(mapfc_usable(&f, 0x4242, 0x4343, 7, 100, 200, 1000), MAPFC_STYLE);
+    mapfc_free(&f, free);
+
+    // 混色表换成颜色：t = 0 是纯 a，t = 128 是一半
+    uint32_t cls[MAPFC_NCLS] = {0}, out[3];
+    cls[1] = 0x000000, cls[2] = 0xFFFFFF, cls[3] = 0x204060;
+    uint16_t mix[3] = {3 | 3 << 4, 1 | 2 << 4 | 128 << 8, 2 | 3 << 4 | 255 << 8};
+    mapfc_mix_pal(cls, mix, 3, out);
+    CHECK_EQ(out[0], 0x204060);
+    CHECK_EQ(out[1], 0x808080);
+    CHECK_EQ(out[2], mapfc_mix(0xFFFFFF, 0x204060, 255));
 }
 
 // 能力位协商的四种组合：老 App 只发 fmt 1，新 App 只在仪表报能力位 15 时发 fmt 2。新固件两种都认；
@@ -562,6 +651,7 @@ int main(void)
     RUN(test_tiles);
     RUN(test_xform);
     RUN(test_cls4);
+    RUN(test_mix8);
     RUN(test_negotiate);
     RUN(test_cls_pal);
     RUN(test_push);

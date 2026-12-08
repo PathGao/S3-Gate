@@ -36,7 +36,10 @@ typedef struct {
     int16_t span_l[UK_W], span_r[UK_W];   // 圆内每行左右端（画布坐标），按地图对象里的行号查
     int span_r0, span_ox, span_oy, span_y1, span_h; // 建表时的半径、画布原点、对象顶边、行数；对不上就重建
     uint32_t fc_c888[256], fc_flat[256];  // 全彩帧调色板换好的颜色（0xRRGGBB、层格式）
-    int fc_lut_key, fc_lut_bpp;           // 建表时的帧序号（fmt 1）或 0x10000 + 样式号（fmt 2）、层格式；-1 = 没建
+    int fc_lut_key, fc_lut_bpp;           // 建表时的帧序号（fmt 1）、0x10000 + 样式号（fmt 2）或 0x1000000 + 样式号 << 8 + 帧序号
+                                          // （fmt 3，混色表每帧不同）、层格式；-1 = 没建
+    uint32_t fo_c888[256], fo_flat[256];  // 上一帧（A8）的：fmt 3 两帧的混色表不一样，各查各的
+    int fo_lut_key, fo_lut_bpp;
     // 计时（实车看，docs/map-road-test.md）：一帧可能分几块画，按 gen 合成一帧
     uint32_t gen, t_gen;
     int64_t t_cur;
@@ -279,30 +282,36 @@ static void span_build(map_t *M, const view_t *v, int y1, int h)
     }
 }
 
-// 全彩帧调色板换成两种颜色（A12 查表）：fmt 1 换帧、fmt 2 换样式（表盘、配色），或者换层格式才重算
-static void fc_lut(map_t *M, const mapfc_t *f, int bpp)
+// 全彩帧调色板换成两种颜色（A12 查表）：fmt 1 换帧、fmt 2 换样式（表盘、配色）、fmt 3 换帧或换样式，或者换层格式才重算。
+// 结果写进 c888、flat，*key、*kbpp 是这份表的记号
+static void fc_lut_into(map_t *M, const mapfc_t *f, int bpp, uint32_t *c888, uint32_t *flat, int *kkey, int *kbpp)
 {
-    bool cls = f->h.fmt == MAPFC_FMT_CLS4_DEFLATE;
-    int key = cls ? 0x10000 + M->tok : f->seq;
-    if (M->fc_lut_key == key && M->fc_lut_bpp == bpp) return;
-    M->fc_lut_key = key;
-    M->fc_lut_bpp = bpp;
+    uint8_t fmt = f->h.fmt;
+    int key = fmt == MAPFC_FMT_CLS4_DEFLATE ? 0x10000 + M->tok
+            : fmt == MAPFC_FMT_MIX8_DEFLATE ? 0x1000000 + (M->tok << 8) + f->seq : f->seq;
+    if (*kkey == key && *kbpp == bpp) return;
+    *kkey = key;
+    *kbpp = bpp;
     uint16_t pal[256];
-    if (cls) {
+    if (mapfc_classy(fmt)) {
         const uk_map_style_t *st = M->st;
-        uint32_t c[MAPFC_NCLS];
+        uint32_t c[MAPFC_NCLS], m[256];
         mapfc_cls_pal(st->col, st->route, st->edge, st->passed, st->bld_roof, st->bld_side, c);
-        for (int i = 0; i < 256; i++) pal[i] = i < MAPFC_NCLS ? mapfc_to565(c[i]) : 0;
+        int n = fmt == MAPFC_FMT_MIX8_DEFLATE ? f->h.ncol : 0;
+        if (n) mapfc_mix_pal(c, f->pal, n, m);
+        for (int i = 0; i < 256; i++) pal[i] = n ? (i < n ? mapfc_to565(m[i]) : 0) : (i < MAPFC_NCLS ? mapfc_to565(c[i]) : 0);
     } else {
         memcpy(pal, f->pal, sizeof pal);
     }
     for (int i = 0; i < 256; i++) {
         uint16_t p = pal[i];
         uint32_t r = (p >> 11) & 0x1F, g = (p >> 5) & 0x3F, b = p & 0x1F;
-        M->fc_c888[i] = (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
-        M->fc_flat[i] = bpp == 2 ? p : M->fc_c888[i];
+        c888[i] = (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+        flat[i] = bpp == 2 ? p : c888[i];
     }
 }
+
+static void fc_lut(map_t *M, const mapfc_t *f, int bpp) { fc_lut_into(M, f, bpp, M->fc_c888, M->fc_flat, &M->fc_lut_key, &M->fc_lut_bpp); }
 
 // ---- 一次底图取样的全部参数（A5：两个核各画一半的行，参数只读，各写各的行）----
 typedef struct {
@@ -322,8 +331,10 @@ typedef struct {
     const uint32_t *c888, *flat;
     mapfc_xf_t xf;
     int32_t fix, fiy;
-    // 上一帧（A8，fmt 2）：新帧盖不到的像素从它取。opx 为 NULL 不用
+    // 上一帧（A8，fmt 2、3）：新帧盖不到的像素从它取。opx 为 NULL 不用。ocls：上一帧每像素 4 位；oc888、oflat 它的颜色表
     const uint8_t *opx;
+    bool ocls;
+    const uint32_t *oc888, *oflat;
     int OW, OH;
     mapfc_xf_t oxf;
     // 像素风（A11）：block = 3 时 3×3 屏幕像素当一个大像素，格子从 (gx, gy) 起
@@ -352,7 +363,8 @@ static inline uint8_t px_at(const uint8_t *px, bool cls, size_t off)
 }
 
 // 一帧双线性：(u, w) 已减半个像素。在帧里写 *c 返回 true
-static inline bool frame_px(const job_t *J, const uint8_t *px, bool cls, int W, int H, int32_t u, int32_t w, uint32_t *c)
+static inline bool frame_px(const job_t *J, const uint8_t *px, bool cls, const uint32_t *c888, const uint32_t *flat, int W, int H,
+                            int32_t u, int32_t w, uint32_t *c)
 {
     int32_t u0 = u >> 16, v0 = w >> 16;
     if (!((uint32_t)u0 < (uint32_t)(W - 1) && (uint32_t)v0 < (uint32_t)(H - 1))) return false;
@@ -379,8 +391,8 @@ static inline bool frame_px(const job_t *J, const uint8_t *px, bool cls, int W, 
         i3 = px_at(px, cls, mapfc_tile_off(W, H, u0 + 1, v0 + 1));
     }
     *c = i0 == i1 && i0 == i2 && i0 == i3
-             ? J->flat[i0]
-             : blend4(J->c888[i0], J->c888[i1], J->c888[i2], J->c888[i3], (uint32_t)(u >> 8) & 0xFF, (uint32_t)(w >> 8) & 0xFF, J->bpp);
+             ? flat[i0]
+             : blend4(c888[i0], c888[i1], c888[i2], c888[i3], (uint32_t)(u >> 8) & 0xFF, (uint32_t)(w >> 8) & 0xFF, J->bpp);
     return true;
 }
 
@@ -388,8 +400,8 @@ static inline bool frame_px(const job_t *J, const uint8_t *px, bool cls, int W, 
 static inline uint32_t fc_px(const job_t *J, int32_t u, int32_t w, int32_t ou, int32_t ow, int32_t u4, int32_t w4)
 {
     uint32_t c;
-    if (frame_px(J, J->px, J->cls, J->W, J->H, u, w, &c)) return c;
-    if (J->opx && frame_px(J, J->opx, true, J->OW, J->OH, ou, ow, &c)) return c;
+    if (frame_px(J, J->px, J->cls, J->c888, J->flat, J->W, J->H, u, w, &c)) return c;
+    if (J->opx && frame_px(J, J->opx, J->ocls, J->oc888, J->oflat, J->OW, J->OH, ou, ow, &c)) return c;
     return samp4_px(&J->S, u4, w4, J->bpp);   // 全彩帧外面：四色补
 }
 
@@ -437,7 +449,7 @@ static uint32_t block_color(const job_t *J, float cx, float cy)
             u = (int32_t)floorf(o->cu + dx * o->cs - dy * o->sn);
             w = (int32_t)floorf(o->cv + dx * o->sn + dy * o->cs);
             if ((uint32_t)u < (uint32_t)J->OW && (uint32_t)w < (uint32_t)J->OH)
-                return J->flat[px_at(J->opx, true, mapfc_tile_off(J->OW, J->OH, u, w))];
+                return J->oflat[px_at(J->opx, J->ocls, mapfc_tile_off(J->OW, J->OH, u, w))];
         }
     }
     if (!S->px) return S->lut[4];
@@ -604,8 +616,13 @@ static void draw_base(lv_layer_t *L, const lv_area_t *a, map_t *M, const mn_map_
         J.fix = (int32_t)lroundf(J.xf.cs * 65536);
         J.fiy = (int32_t)lroundf(J.xf.sn * 65536);
         const mapfc_t *o = &mp->fc_old;
-        if (M->fc_old && M->fck == 1 && J.cls && o->have && o->px && o->h.tok == f->h.tok && o->h.frame == f->h.frame) {
+        if (M->fc_old && M->fck == 1 && mapfc_classy(f->h.fmt) && o->have && mapfc_classy(o->h.fmt) && o->px &&
+            o->h.tok == f->h.tok && o->h.frame == f->h.frame) {
+            fc_lut_into(M, o, bpp, M->fo_c888, M->fo_flat, &M->fo_lut_key, &M->fo_lut_bpp);
             J.opx = o->px;
+            J.ocls = o->h.fmt == MAPFC_FMT_CLS4_DEFLATE;
+            J.oc888 = M->fo_c888;
+            J.oflat = M->fo_flat;
             J.OW = o->h.w;
             J.OH = o->h.h;
             mapfc_xform(&o->h, M->cx, M->cy, M->hdg, &J.oxf);
@@ -1075,6 +1092,7 @@ lv_obj_t *uk_map(lv_obj_t *p, const uk_map_style_t *st)
     M->fc_why = 0xFF;
     M->fck = 1;
     M->fc_lut_key = M->fc_lut_bpp = -1;
+    M->fo_lut_key = M->fo_lut_bpp = -1;
     M->span_r0 = -1;
     mn_pose_reset(&M->pose);
 #ifdef ESP_PLATFORM
@@ -1115,7 +1133,7 @@ int uk_map_update(lv_obj_t *m, const ride_state_t *s)
                        mapfc_interim(&mp->fc, M->gtok, s->pos_frame, s->pos_x, s->pos_y, uk_now_ms) == MAPFC_OK;
         fc = why == MAPFC_OK || interim;
         fck = interim ? mapfc_interim_k(&mp->fc.h, M->st->m_px) : 1;
-        cls = mp->fc.h.fmt == MAPFC_FMT_CLS4_DEFLATE;
+        cls = mapfc_classy(mp->fc.h.fmt);
         old_have = mp->fc_old.have;
         uint8_t key = (uint8_t)(interim ? 0x80 | why : why);
         if (key != M->fc_why) {

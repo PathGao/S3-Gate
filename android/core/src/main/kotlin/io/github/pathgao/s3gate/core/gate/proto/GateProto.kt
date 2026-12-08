@@ -200,11 +200,13 @@ object Caps {
      * App 拿位 19 当「这台仪表认 `#Q`、`#w`」的判据（协议第 4 节）
      */
     const val MAP_TOGGLES = GHOST
+    /** 全彩帧 fmt 3（8 位混色下标 + 混色表）：边上的过渡像素保住抗锯齿，颜色仍由表盘定 */
+    const val MAP_MIX = 20
 
     /** 界面上显示的名字 */
     val NAMES = mapOf(
         SETTINGS to "设置", PALETTE to "配色", SENSOR_BIND to "传感器绑定", SUBSCRIBE to "实时数据", OBD to "OBD 透传", NOTIFY to "通知",
-        MODEL to "骑行模型", CLIMB to "爬坡", MAP to "地图", MAP_FC to "全彩地图", MAP_CLS to "全彩地图 4 位", WORKOUT to "训练", SEGMENT to "赛段", BMS to "BMS", TPMS to "胎压", OTA to "OTA", SPECTRUM to "音乐频谱", BULK_MISS to "缺片回报", DIAL_LIST to "表盘列表", GHOST to "原路线",
+        MODEL to "骑行模型", CLIMB to "爬坡", MAP to "地图", MAP_FC to "全彩地图", MAP_CLS to "全彩地图 4 位", WORKOUT to "训练", SEGMENT to "赛段", BMS to "BMS", TPMS to "胎压", OTA to "OTA", SPECTRUM to "音乐频谱", BULK_MISS to "缺片回报", DIAL_LIST to "表盘列表", GHOST to "原路线", MAP_MIX to "全彩地图混色",
     )
 }
 

@@ -158,7 +158,7 @@ static void test_fmt(void)
     char b[128];
     s3_hello_t h = {.fw = "0.3.1", .mode = 1, .dial = {2, 5, 0}, .count = {14, 8, 75}};
     assert(s3ext_fmt_hello(b, sizeof b, &h) > 0);
-    assert(strcmp(b, "G,H,1,0.3.1,1,2,5,0,fc0ef,14/8/75") == 0);   // caps：设置、配色、传感器绑定、订阅、通知、模型、爬坡、全彩地图、4 位类别、音乐频谱、缺片回报、表盘列表、原路线
+    assert(strcmp(b, "G,H,1,0.3.1,1,2,5,0,1fc0ef,14/8/75") == 0);   // caps：设置、配色、传感器绑定、订阅、通知、模型、爬坡、全彩地图、4 位类别、音乐频谱、缺片回报、表盘列表、原路线、8 位混色
 
     ride_state_t s = {0};
     s.speed_src = SPD_CSC;
@@ -777,7 +777,7 @@ static void test_note_night(void)
     s3ext_apply(&s, &m, 3000);
     assert(s.note_app == 2 && s3ext_note_live(&s, 3000));
     assert(S3_CAPS & S3_CAP_NOTE);
-    assert(S3_CAPS == 0xfc0ef);
+    assert(S3_CAPS == 0x1fc0ef);
 
     // 日夜：nig 0 跟手机，1 白天，2 夜间
     assert(s3ext_night(0, false, true) == -1);

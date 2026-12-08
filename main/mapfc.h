@@ -11,6 +11,12 @@
 
 #define MAPFC_FMT_IDX8_DEFLATE 1
 #define MAPFC_FMT_CLS4_DEFLATE 2    // 4 位类别，按 16×16 分块的顺序排、两个像素一字节（低 4 位在前），raw deflate
+// 8 位混色下标，按 16×16 分块的顺序排、一个像素一字节，raw deflate。头后面带 ncol 条混色表，每条 2 字节：
+// 第一字节低 4 位类别 a、高 4 位类别 b，第二字节 t = b 占多少（0–255）。纯色 t = 0。颜色仍由表盘调色板定（同 fmt 2），
+// 边上的像素记成两类按比例混，路边、楼边、路线边保住高德截图的抗锯齿（fmt 2 只有「正当中」一档过渡，斜边起台阶）
+#define MAPFC_FMT_MIX8_DEFLATE 3
+// fmt 2、3 颜色都由表盘定（视角号比 tok、换配色不用重出、能当过渡帧、能留上一帧）
+static inline bool mapfc_classy(uint8_t fmt) { return fmt == MAPFC_FMT_CLS4_DEFLATE || fmt == MAPFC_FMT_MIX8_DEFLATE; }
 #define MAPFC_HDR_MIN 44             // 现在的头长；头里的 hdr_len 可以更大（以后往头的末尾加字段），多出来的跳过
 #define MAPFC_MAX_SIDE 640
 #define MAPFC_MAX_PX (640 * 512)     // 解开后最多 320 KB（每像素 1 字节）
@@ -31,8 +37,8 @@ typedef struct {
     uint8_t flags;           // bit0 图上画了路线
     uint16_t w, h;           // 图片宽高
     uint16_t au, av;         // 锚点在图片里的像素位置
-    uint16_t ncol;           // fmt 1：调色板颜色数 1–256；fmt 2：类别数 1–16（下标都要小于它）
-    const uint8_t *pal;      // fmt 1：ncol × RGB565 小端（指向载荷里）；fmt 2：NULL（不带调色板）
+    uint16_t ncol;           // fmt 1：调色板颜色数 1–256；fmt 2：类别数 1–16；fmt 3：混色表条数 1–256（下标都要小于它）
+    const uint8_t *pal;      // fmt 1：ncol × RGB565 小端；fmt 3：ncol × 2 字节混色表（都指向载荷里）；fmt 2：NULL
     const uint8_t *z;        // raw deflate
     size_t zn;
 } mapfc_head_t;
@@ -66,12 +72,14 @@ void mapfc_cls_pal(const uint32_t col[4], uint32_t route, uint32_t edge, uint32_
                    uint32_t out[MAPFC_NCLS]);
 // a 往 b 混 t/256（每个通道四舍五入）
 uint32_t mapfc_mix(uint32_t a, uint32_t b, uint32_t t);
+// fmt 3：混色表（mapfc_t.pal 里存的 a | b << 4 | t << 8）按 16 类的颜色 cls 换成 n 种颜色
+void mapfc_mix_pal(const uint32_t cls[MAPFC_NCLS], const uint16_t *mix, int n, uint32_t *out);
 // 0xRRGGBB → RGB565，四舍五入（同手机 FullColor 量化：fmt 1 的调色板就是这样来的，fmt 2 照样换，颜色和以前一样）
 uint16_t mapfc_to565(uint32_t c);
 
-// 只读头。不认：长度不够、hdr_len < 44、格式不是 1 或 2、宽高 0 或超限、锚点出图、颜色数 0 或超 256（fmt 2 类别数超 16）、每像素毫米 0
+// 只读头。不认：长度不够、hdr_len < 44、格式不是 1、2、3、宽高 0 或超限、锚点出图、颜色数 0 或超 256（fmt 2 类别数超 16）、每像素毫米 0
 bool mapfc_head(const uint8_t *p, size_t n, mapfc_head_t *h);
-// 解开后的字节数：fmt 1 每像素 1 字节，fmt 2 两个像素 1 字节
+// 解开后的字节数：fmt 1、3 每像素 1 字节，fmt 2 两个像素 1 字节
 static inline size_t mapfc_bytes(const mapfc_head_t *h)
 {
     size_t n = (size_t)h->w * h->h;
@@ -90,8 +98,8 @@ bool mapfc_inflate(const mapfc_head_t *h, uint8_t *dst);
 typedef struct {
     bool have;
     mapfc_head_t h;          // 头（h.pal、h.z 无效）。h.fmt 决定 px 每像素几位
-    uint16_t pal[256];       // fmt 1 的 RGB565；fmt 2 不用（颜色在表盘）
-    uint8_t *px;             // fmt 1：w×h 个下标；fmt 2：(w×h+1)/2 字节。都按分块存（mapfc_tile_off）
+    uint16_t pal[256];       // fmt 1 的 RGB565；fmt 3 的混色表（a | b << 4 | t << 8）；fmt 2 不用（颜色在表盘）
+    uint8_t *px;             // fmt 1、3：w×h 个下标；fmt 2：(w×h+1)/2 字节。都按分块存（mapfc_tile_off）
     size_t cap;              // px 的容量（换帧时尺寸没变大就原地解）
     int64_t t_ms;            // 收到的时刻（uk_now_ms 的时钟）
     uint8_t seq;             // 换一帧加 1
@@ -174,10 +182,10 @@ mapfc_why_t mapfc_interim(const mapfc_t *f, uint16_t gtok, int pos_frame, float 
 float mapfc_interim_k(const mapfc_head_t *h, float m_px);
 
 // ---- 新旧两帧（A8）----
-// 新帧刚换上时，车往前开、往一边转，屏幕上新帧盖不到的那一小条从上一帧取（以前是四色底图）。只有 fmt 2（4 位）留上一帧：
-// 两帧 4 位加起来和以前一帧 8 位一样大。上一帧在新帧盖满视野（mapfc_covers）后、或换上新帧 MAPFC_OLD_KEEP_MS 后放掉。
+// 新帧刚换上时，车往前开、往一边转，屏幕上新帧盖不到的那一小条从上一帧取（以前是四色底图）。fmt 2、3 留上一帧
+// （fmt 3 两帧 8 位，530×530 共 562 KB；PSRAM 堆够，见 docs/operation-logic.md 10.10）。上一帧在新帧盖满视野（mapfc_covers）后、或换上新帧 MAPFC_OLD_KEEP_MS 后放掉。
 #define MAPFC_OLD_KEEP_MS 5000
-// 新帧 fresh 解好了，换上：cur、fresh 都是 fmt 2、视角号和坐标系一样时 cur 降为 old（old 原来的内存调用方已经拿走当 fresh 的缓冲），
+// 新帧 fresh 解好了，换上：cur、fresh 都是 fmt 2 或 3、视角号和坐标系一样时 cur 降为 old（old 原来的内存调用方已经拿走当 fresh 的缓冲），
 // 否则 cur 的内存放掉、old 清空。fresh 交出去后清零
 void mapfc_push(mapfc_t *cur, mapfc_t *old, mapfc_t *fresh, void (*fr)(void *));
 // 屏幕上要画的区域（地图区和圆裁的交）是不是整个落在帧里。(car_x, car_y) 车在屏幕上的位置，xf 是这帧现在的换算，

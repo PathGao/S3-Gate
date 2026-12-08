@@ -18,6 +18,8 @@ static const dial_code_t m0[] = {
     {"M05", "浅色地图导航"},   // moto_lightmap
     {"M08", "深色 GPS 车速大字"},   // moto_gps
     {"M15", "音乐（侧页）"},   // moto_music
+    {"M16", "环圈地图导航"},   // moto_ringmap
+    {"M17", "科幻 HUD 车速+G 值"},   // moto_hud
 };
 static const dial_code_t m1[] = {
     {"B01", "白天八格数据"},   // bike_grid
@@ -103,10 +105,10 @@ static const dial_code_t m2[] = {
     {"C45", "数字时钟+横波形"},   // car_waveclock
     {"C59", "2.5D 路口导航"},   // car_junction
 };
-// M01、M02、M03、M04、M05、M06、M07、M08、M09、M10、M11、M12、M13
-static const unsigned char o0[] = {0, 2, 10, 11, 12, 7, 3, 13, 8, 4, 5, 6, 9};
-// 左右滑：M01、M14、M02、M03、M04、M05、M06、M07、M08、M09、M10、M11、M12、M13、M15
-static const unsigned char r0[] = {0, 1, 2, 10, 11, 12, 7, 3, 13, 8, 4, 5, 6, 9, 14};
+// M01、M02、M03、M04、M05、M06、M07、M08、M09、M10、M11、M12、M13、M16、M17
+static const unsigned char o0[] = {0, 2, 10, 11, 12, 7, 3, 13, 8, 4, 5, 6, 9, 15, 16};
+// 左右滑：M01、M14、M02、M03、M04、M05、M06、M07、M08、M15、M09、M10、M11、M12、M13、M16、M17
+static const unsigned char r0[] = {0, 1, 2, 10, 11, 12, 7, 3, 13, 14, 8, 4, 5, 6, 9, 15, 16};
 // B01、B02、B03、B04、B05、B06、B07、B08、B09
 static const unsigned char o1[] = {0, 1, 2, 7, 4, 5, 6, 3, 8};
 // 左右滑：B01、B02、B03、B04、B05、B06、B07、B08、B09
@@ -116,15 +118,15 @@ static const unsigned char o2[] = {8, 17, 10, 11, 12, 42, 37, 14, 47, 26, 27, 39
 // 左右滑：C01、C02、C03、C04、C05、C06、C07、C08、C09、C10、C11、C12、C13、C14、C15、C16、C17、C18、C19、C20、C21、C22、C23、C24、C25、C26、C27、C28、C29、C30、C31、C32、C33、C34、C35、C36、C37、C38、C39、C40、C41、C42、C43、C44、C45、C46、C47、C48、C49、C50、C51、C52、C53、C54、C55、C56、C57、C59、C60、C61、C62、C63、C64、C65、C66、C67、C68、C69、C70、C71
 static const unsigned char r2[] = {8, 17, 10, 11, 12, 42, 37, 14, 47, 26, 27, 39, 55, 0, 9, 32, 33, 29, 30, 1, 2, 18, 24, 41, 43, 38, 57, 7, 19, 22, 23, 20, 31, 34, 40, 13, 15, 16, 35, 25, 28, 36, 21, 68, 69, 58, 52, 53, 61, 64, 5, 50, 51, 49, 59, 62, 63, 70, 6, 45, 65, 3, 67, 44, 46, 48, 54, 56, 60, 66};
 // Beta：M10 电池 BMS 数据（电流、电压、压差）、M11 电池 BMS 数据（压差、电流、电压）、M12 电池 BMS 数据（电流、压差曲线）、M09 电池 BMS 数据（总电压、电流、压差、循环）、M13 电池 BMS 数据（单体电压、温度）
-static const unsigned char b0[] = {0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0};
+static const unsigned char b0[] = {0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0};
 // Beta：B07 训练课程（目标、步骤、进度）
 static const unsigned char b1[] = {0, 0, 0, 0, 0, 0, 1, 0, 0};
 // Beta：C29 车灯状态、C23 电机功率（电车）、C10 四轮胎压、C11 四轮胎压、车门状态、C18 四轮胎压、C19 四轮胎压、C17 电机功率、驾驶模式、C34 电机功率、驾驶模式、C07 盲区提示、C26 四轮胎压、C12 四轮胎压、电机功率、C24 内圈蓝弧没有对应数据、C06 车灯状态、C70 转速盘红弧不跟转速、C57 电机功率、C50 四轮胎压、电池温度
 static const unsigned char b2[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0};
-// 分类：像素风 M01；地图导航 M02、M03、M04、M05、M06、M07；车速大字 M08、M09；刻度弧环 M10、M11；数据图表 M12、M13
+// 分类：像素风 M01；地图导航 M02、M03、M04、M05、M06、M07、M16；车速大字 M08、M09、M17；刻度弧环 M10、M11；数据图表 M12、M13
 static const char *const gn0[] = {"像素风", "地图导航", "车速大字", "刻度弧环", "数据图表"};
-static const unsigned char gs0[] = {0, 1, 7, 9, 11, 13};
-static const unsigned char gd0[] = {0, 2, 10, 11, 12, 7, 3, 13, 8, 4, 5, 6, 9};
+static const unsigned char gs0[] = {0, 1, 8, 11, 13, 15};
+static const unsigned char gd0[] = {0, 2, 10, 11, 12, 7, 3, 15, 13, 8, 16, 4, 5, 6, 9};
 // 分类：数据格 B01、B02；地图导航 B03、B04；图表训练 B05、B06、B07、B09；骑行汇总 B08
 static const char *const gn1[] = {"数据格", "地图导航", "图表训练", "骑行汇总"};
 static const unsigned char gs1[] = {0, 2, 4, 8, 9};
@@ -138,7 +140,7 @@ static const struct {
     const dial_code_t *t; int n; const unsigned char *o; int on; const unsigned char *r; int rn;
     const char *const *gn; int gc; const unsigned char *gs; const unsigned char *gd; const unsigned char *b;
 } s_modes[] = {
-    {m0, 15, o0, 13, r0, 15, gn0, 5, gs0, gd0, b0},
+    {m0, 17, o0, 15, r0, 17, gn0, 5, gs0, gd0, b0},
     {m1, 9, o1, 9, r1, 9, gn1, 4, gs1, gd1, b1},
     {m2, 71, o2, 70, r2, 70, gn2, 10, gs2, gd2, b2},
 };
