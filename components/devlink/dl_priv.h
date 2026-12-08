@@ -27,6 +27,12 @@ const char *dl_otax_start(const dl_cmd_t *c);
 bool dl_otax_cancel(void);
 // devlink 任务每秒调：重试、启动下载任务；待切换且 busy == NULL 时切换并重启（不返回）。只在 devlink 任务里调
 void dl_otax_tick(int64_t now, const char *busy);
+// 新固件自检的 WiFi 检查（dl_valid.h 的 DL_VALID_WIFI）：后台任务连 NVS 里的热点、等到 IP（最多 20 秒），
+// 然后照 OTA 下载的做法立刻断开、deinit（平时不开 WiFi，省电，也不和 BLE 分射频）。
+// 返回 false = 没开始（下载任务正占着 WiFi，或任务建不起来），调用方当这次没连上
+bool dl_otax_wifi_check(void);
+// 检查结果：-1 = 没有新结果（还在跑或没开始），0 = 没拿到 IP，1 = 拿到了。读到 0/1 一次以后复位
+int dl_otax_wifi_result(void);
 
 // ---- dl_ui.c：lv_layer_top 上的提示、触摸时间、界面起来的时刻 ----
 void dl_ui_init(void);

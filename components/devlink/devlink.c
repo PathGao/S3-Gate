@@ -4,6 +4,7 @@
 // 任务和数据流：
 //   任意任务 ESP_LOGx ──hook──▶ 原样写串口；格式化进 PSRAM 行缓冲 ─锁─▶ s_log（日志环）
 //   devlink 任务（核 0，优先级 3，栈在内部 RAM）每 20 ms：读 BOOT 键、执行命令、按 4 KB/s 发帧；每秒：指标、自动标记、OTA、自检
+//   新固件自检要 Mac 回 e2e_ack（经 App → BLE → 命令队列），OTA 后的开机还要试连热点（dl_ota.c 的后台任务）
 //   mic 任务 ──devlink_mic_feed──▶ 降采样 + μ-law ──▶ PSRAM 录音缓冲（只有它写，devlink 任务停录后读）
 //   NimBLE 主机任务 ──devlink_on_cmd──▶ 命令队列 ──▶ devlink 任务解析执行
 #include "devlink.h"
@@ -456,6 +457,8 @@ static void boot_report(void)
             nvs_put_str("sid", NULL);
         }
     }
+    // 待验证的新固件都要端到端确认（sid 没有就是 0）；WiFi OTA 之后的开机（有 sid）还要连上热点。USB 刷的不是待验证，不走自检
+    if (pending) dl_valid_require(&s_valid, s_has_sid ? s_ota_sid : 0, s_has_sid);
     if (s_qb == 1 || nvs_u32("qb", 0)) nvs_put_u32("qb", 0);
     nvs_put_u32("ph", 0);
 
@@ -483,8 +486,17 @@ static void validity_tick(int64_t now)
     // 「界面起来」= app_init 跑完（它把 ui_mode 写进 ride_state）而且 LVGL 定时器还在转（2 秒内跑过）。
     // 只看定时器不够：devlink_start 在 app_init 之前，app_init 卡死时定时器可能已经跑过一次
     bool alive = now - dl_ui_alive_ms() < 2000 && s_rs.ui_mode >= 0;
+    int w = dl_otax_wifi_result();
+    if (w >= 0) dl_valid_wifi_done(&s_valid, w == 1, now);
     esp_err_t e;
     switch (dl_valid_step(&s_valid, now, ble_phone_mtu() > 0, alive)) {
+    case DL_VALID_E2E_REQ:
+        dl_event("{\"ev\":\"e2e\",\"sid\":%lu}", (unsigned long)s_valid.sid);
+        break;
+    case DL_VALID_WIFI:
+        ESP_LOGI(TAG, "自检：收到 Mac 的确认，试连热点（第 %d 次）", s_valid.wifi_tries);
+        if (!dl_otax_wifi_check()) dl_valid_wifi_done(&s_valid, false, now);
+        break;
     case DL_VALID_MARK:
         e = esp_ota_mark_app_valid_cancel_rollback();
         if (e != ESP_OK) {   // 没写成：不清 tgt、不报 valid，下一秒重试，连续失败由 dl_valid 转回滚
@@ -496,8 +508,14 @@ static void validity_tick(int64_t now)
         ESP_LOGI(TAG, "新固件自检通过");
         nvs_put_str("tgt", NULL);
         nvs_put_str("sid", NULL);
-        if (s_has_sid) dl_event("{\"ev\":\"valid\",\"sid\":%lu}", (unsigned long)s_ota_sid);
-        else dl_event("{\"ev\":\"valid\"}");
+        // 各项满足的开机毫秒（-1 = 不要求），用来调 dl_valid.h 里的时间窗口
+        if (s_has_sid)
+            dl_event("{\"ev\":\"valid\",\"sid\":%lu,\"phone_ms\":%lld,\"ack_ms\":%lld,\"wifi_ms\":%lld}",
+                     (unsigned long)s_ota_sid, (long long)s_valid.phone_ms, (long long)s_valid.ack_ms,
+                     (long long)s_valid.wifi_ms);
+        else
+            dl_event("{\"ev\":\"valid\",\"phone_ms\":%lld,\"ack_ms\":%lld}", (long long)s_valid.phone_ms,
+                     (long long)s_valid.ack_ms);
         dl_valid_marked(&s_valid, true);
         break;
     case DL_VALID_ROLLBACK:
@@ -590,6 +608,15 @@ static void run_cmd(const cmd_item_t *it)
             ESP_LOGW(TAG, "ota 会话 %lu 拒绝：%s", (unsigned long)c.sid, e);
             dl_event("{\"ev\":\"reject\",\"op\":\"ota\",\"reason\":\"%s\",\"sid\":%lu}", e, (unsigned long)c.sid);
         } else {
+            ack(c.opname);
+        }
+        break;
+    case DL_CMD_E2E_ACK:
+        // 不验签：只能让已经验过签、正在自检的固件转正（docs/devlink.md 第 4 节）
+        if ((e = dl_valid_e2e_ack(&s_valid, c.sid, dl_now_ms()))) {
+            reject(c.opname, e);
+        } else {
+            ESP_LOGI(TAG, "自检：收到 Mac 的端到端确认（sid %lu）", (unsigned long)c.sid);
             ack(c.opname);
         }
         break;

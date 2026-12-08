@@ -10,6 +10,7 @@
   DEVLINK OTA dev=<id> st=<recv|ready|applied|retry|abort|selftest_err|reject> pct=<N> reason=<…> sid=<N>
   DEVLINK BOOT dev=<id> reset=<原因> fw=<sha16> ota_state=<…>
   DEVLINK VALID dev=<id> fw=<sha16>
+  DEVLINK E2E dev=<id> sid=<N>          （新固件自检要的端到端确认，bridge 已自动回 e2e_ack）
   DEVLINK ROLLBACK dev=<id> fw=<回到的版本> pushed=<被回滚的版本> sid=<N>
   DEVLINK OVERSIZE dev=<id> what=<voice|core> bytes=<声明的长度> limit=<上限>
 
@@ -144,7 +145,10 @@ class Bridge:
                 self.handle_app(dev, msg.payload, ts)
             self.db.commit()
             for j in self.pending_jobs:
-                if j[0] == "cd_ack":  # 转储文件和库都落稳了才让圆屏擦分区
+                if j[0] == "e2e_ack":  # 新固件自检的端到端确认：原样带回 sid（docs/devlink.md 第 4 节）
+                    self.publish_down(dev, {"op": "e2e_ack", "sid": j[1]})
+                    self.db.commit()
+                elif j[0] == "cd_ack":  # 转储文件和库都落稳了才让圆屏擦分区
                     self.publish_down(dev, {"op": "cd_ack"})
                     self.db.execute("UPDATE coredumps SET acked=1 WHERE id=?", (j[1],))
                     self.db.commit()
@@ -291,6 +295,12 @@ class Bridge:
         elif ev == "boot":
             emit("BOOT", dev=dev, reset=j.get("reset"), fw=j.get("fw"), ota_state=j.get("ota_state"))
             self._check_rollback(dev, j, boot, ts)
+        elif ev == "e2e":
+            # 待验证的新固件在问「回路通不通」：收到就回 e2e_ack，带同一个 sid（没有 sid 的按 0）。
+            # 不查会话状态：回不回只取决于这条上行有没有到 Mac，固件自己核 sid、决定收不收
+            sid = _sid(j) or 0
+            self.pending_jobs.append(("e2e_ack", sid))
+            emit("E2E", dev=dev, sid=sid)
         elif ev == "valid":
             fw = j.get("fw") or self._last_fw(dev)
             sess = self._valid_session(dev, _sid(j), fw)

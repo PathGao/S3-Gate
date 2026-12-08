@@ -85,6 +85,10 @@ static const char *parse(const cJSON *o, dl_cmd_t *c)
         if (!c->ssid[0]) return "ssid";
         if ((e = str(o, "pass", c->pass, sizeof c->pass, false))) return e;
         c->op = DL_CMD_WIFI;
+    } else if (!strcmp(s, "e2e_ack")) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, "sid");
+        if (!v || !uint_of(v, &c->sid)) return "sid";
+        c->op = DL_CMD_E2E_ACK;
     } else if (!strcmp(s, "ota")) {
         if ((e = str(o, "url", c->url, sizeof c->url, true))) return e;
         // 只收 http://：协议约定固件走 VPS 的 HTTP 目录、完整性靠 sha256（docs/devlink.md 第 4 节），固件里没配 CA 证书

@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from conftest import GATE_TOML, git, make_repo
+from conftest import GATE_TOML, BridgeProc, git, make_repo
 from devlink import proto
 from devlink.call import call_tools, list_tools
 from devlink.sim import Sim, flash_core, make_voice, ota_sig
@@ -205,7 +205,10 @@ def test_push_ota_end_to_end(mkenv, tmp_path):
         bin_sha = hashlib.sha256((repo / "build" / "S3-Gate.bin").read_bytes()).hexdigest()
         assert (e["home"] / "vps-fw" / bin_sha).exists()
         b.wait("DEVLINK OTA dev=E6 st=ready")
+        # 新固件要等 bridge 回 e2e_ack（同一个 sid）才转正
+        b.wait("DEVLINK E2E dev=E6 sid=1")
         b.wait(f"DEVLINK VALID dev=E6 fw={elf_sha[:16]}")
+        assert {"op": "e2e_ack", "sid": 1} in sim.received
         ota = [j for j in sim.received if j.get("op") == "ota"][0]
         assert ota["sha256"] == bin_sha and ota["sid"] == 1 and ota["url"].endswith("/" + bin_sha)
         assert ota["sig"] == ota_sig(sim.ota_key, 1, ota["size"], bin_sha, ota["url"])
@@ -242,6 +245,55 @@ def test_rollback_detected(mkenv, tmp_path):
         line = b.wait("DEVLINK ROLLBACK dev=E7 ")[0]
         assert "fw=0101010101010101" in line and f"pushed={elf_sha[:16]}" in line
         assert not [ln for ln in b.lines() if "VALID dev=E7" in ln]
+    finally:
+        sim.close()
+
+
+def test_no_e2e_ack_rolls_back(mkenv, tmp_path):
+    """Mac 那头没人回 e2e_ack（bridge 没跑）：新固件等不到端到端确认，回滚，原因 no_e2e_ack。
+    bridge 之后起来，从 broker 补收：认出回滚；对过期的 e2e 请求补回的 e2e_ack 被圆屏拒掉（不在等了）。"""
+    e = mkenv(GATE_TOML)
+    e["bridge"].close()
+    repo = make_repo(tmp_path)
+    g = subprocess.run([sys.executable, "-m", "devlink.gate", "--config", str(e["cfg"]), "--repo", str(repo)],
+                       capture_output=True, text=True)
+    assert g.returncode == 0, g.stdout
+    elf_sha = hashlib.sha256((repo / "build" / "S3-Gate.elf").read_bytes()).hexdigest()
+    sim = Sim("127.0.0.1", e["port"], "E12", fw="0202020202020202")
+    sim.new_fw, sim.e2e_wait = elf_sha[:16], 1.5
+    try:
+        sim.metric()
+        [r] = call(e, ("push_ota", {"device": "E12", "build_dir": str(repo / "build")}))
+        assert r.startswith("已推送"), r
+        wait_until(lambda: sim.ota_result, timeout=20, what="OTA 结局")
+        assert sim.ota_result == "no_e2e_ack" and sim.fw == "0202020202020202"
+        time.sleep(0.5)
+        b = BridgeProc(e["cfg"], e["home"])
+        e["bridge"] = b
+        line = b.wait("DEVLINK ROLLBACK dev=E12 ")[0]
+        assert "fw=0202020202020202" in line and "sid=1" in line
+        assert not [ln for ln in b.lines() if "VALID dev=E12" in ln]
+        rb = db(e).execute("SELECT json FROM events WHERE dev='E12' AND ev='boot' ORDER BY id DESC LIMIT 1").fetchone()
+        assert json.loads(rb[0])["rollback"] == "no_e2e_ack"
+        wait_until(lambda: db(e).execute("SELECT 1 FROM events WHERE dev='E12' AND ev='reject' "
+                                         "AND json LIKE '%e2e_ack%idle%'").fetchone(), what="过期 e2e_ack 被拒")
+    finally:
+        sim.close()
+
+
+def test_send_cannot_forge_e2e_ack(mkenv):
+    """e2e_ack 只由 bridge 自动回：send 不发，免得 agent 替坏固件转正。"""
+    e = mkenv()
+    sim = Sim("127.0.0.1", e["port"], "E13")
+    try:
+        sim.metric()
+        wait_until(lambda: db(e).execute("SELECT COUNT(*) FROM metrics WHERE dev='E13'").fetchone()[0], what="指标")
+        r1, r2 = call(e, ("send", {"device": "E13", "op": "e2e_ack", "args": {"sid": 1}, "wait_s": 1}),
+                      ("send", {"device": "E13", "op": "mark", "args": {"op": "e2e_ack", "sid": 1}, "wait_s": 1}))
+        assert not r1.startswith("已发") and "bridge" in r1
+        assert not r2.startswith("已发")
+        time.sleep(0.5)
+        assert not [j for j in sim.received if j.get("op") == "e2e_ack"]
     finally:
         sim.close()
 

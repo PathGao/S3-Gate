@@ -66,6 +66,10 @@ class Sim:
         self.mark_id = 0
         self.received: list[dict] = []
         self.ota_outcome = "valid"  # valid / rollback / none
+        self.e2e_wait = 10.0  # 新固件自检等 bridge 回 e2e_ack 的秒数（真固件是开机 120 秒内，docs/devlink.md 第 4 节）
+        self._e2e_sid: int | None = None  # 正在等的 e2e_ack 的 sid
+        self._e2e_got = threading.Event()
+        self.ota_result: str | None = None  # 最近一次 OTA 的结局：valid / no_e2e_ack / rollback（测试等它）
         self.new_fw: str | None = None
         self.fw_of = None  # 可选：bin 字节 -> 新固件 fw（测试里按假构建的规则算）
         self.ota_key: bytes | None = None  # 设了就像固件一样核对 ota 命令的 sig，不对回 reject
@@ -182,6 +186,15 @@ class Sim:
         if op == "reboot":
             self.event({"ev": "reject", "op": "reboot", "reason": "moving"})
             return
+        if op == "e2e_ack":  # 同固件 dl_valid_e2e_ack：不在等回 idle，sid 不对回 sid
+            if self._e2e_sid is None:
+                self.event({"ev": "reject", "op": op, "reason": "idle"})
+            elif j.get("sid") != self._e2e_sid:
+                self.event({"ev": "reject", "op": op, "reason": "sid"})
+            else:
+                self.event({"ev": "ack", "op": op})
+                self._e2e_got.set()
+            return
         self.event({"ev": "ack", "op": op})
 
     def _do_ota(self, j: dict) -> None:
@@ -212,13 +225,27 @@ class Sim:
         self.reboot_seq()
         self.boot(reset="sw", ota_state="pending_verify", sid=sid)
         if self.ota_outcome == "valid":
+            # 同固件自检：发 e2e 请求，等 Mac 回 sid 对得上的 e2e_ack 才转正，等不到就回滚
+            self._e2e_got.clear()
+            self._e2e_sid = sid
+            self.event({"ev": "e2e", "sid": sid})
+            got = self._e2e_got.wait(self.e2e_wait)
+            self._e2e_sid = None
             self.metric()
-            self.event({"ev": "valid", "sid": sid})
+            if got:
+                self.event({"ev": "valid", "sid": sid})
+                self.ota_result = "valid"
+                return
+            self.fw = old
+            self.reboot_seq()
+            self.boot(reset="sw", ota_state="valid", rollback="no_e2e_ack", sid=sid)
+            self.ota_result = "no_e2e_ack"
         else:  # rollback：新固件 30 秒内崩了，bootloader 回到旧固件
             time.sleep(0.2)
             self.fw = old
             self.reboot_seq()
             self.boot(reset="panic", ota_state="valid", rollback="panic", sid=sid)
+            self.ota_result = "rollback"
 
 
 def main(argv=None) -> int:

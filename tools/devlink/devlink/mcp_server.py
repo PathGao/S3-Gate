@@ -301,9 +301,12 @@ def coredumps(device: str | None = None, limit: int = 5, id: int | None = None, 
 @mcp.tool()
 def send(op: str, device: str | None = None, args: dict | None = None, wait_s: float = 8) -> str:
     """发下行命令（docs/devlink.md 第 2 节）：mark / logs{level,tag} / reboot / wifi{ssid,pass} / ota_cancel / cd_ack。
+    e2e_ack 不发（只由 bridge 自动回）。
     推固件只能用 push_ota，这里不发 ota。发完等最多 wait_s 秒看圆屏回的 ack/reject（需要 bridge 在跑）。"""
     if op == "ota":
         return "send 不发 ota：推固件用 push_ota（要过 gate、限速和签名）"
+    if op == "e2e_ack":
+        return "send 不发 e2e_ack：它只由 bridge 收到圆屏的 e2e 请求时自动回，证明回路是通的"
     if op not in proto.SEND_OPS:
         return f"不认识的 op {op!r}，可用：{', '.join(sorted(proto.SEND_OPS))}"
     args = dict(args or {})

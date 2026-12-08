@@ -70,6 +70,11 @@ CASES = [
     # F12：bytes 声明上限
     (B + "test_voice_bytes_over_limit_dropped", D + "bridge.py", "if not 0 <= total <= VOICE_MAX_BYTES:", "if False:"),
     (B + "test_core_bytes_over_limit_dropped", D + "bridge.py", "if not 0 <= total <= CORE_MAX_BYTES:", "if False:"),
+    # 新固件自检的端到端确认：bridge 原样带回 sid 回 e2e_ack；send 不许手发
+    (B + "test_e2e_request_gets_ack_with_same_sid", D + "bridge.py", 'self.pending_jobs.append(("e2e_ack", sid))',
+     'self.pending_jobs.append(("e2e_ack", 0))'),
+    (T + "test_push_ota_end_to_end", D + "bridge.py", 'self.publish_down(dev, {"op": "e2e_ack", "sid": j[1]})', "pass"),
+    (T + "test_send_cannot_forge_e2e_ack", D + "mcp_server.py", 'if op == "e2e_ack":', "if False:"),
     (V + "test_setup_scripts_syntax", "vps/setup.sh", "set -euo pipefail\n", "set -euo pipefail\nif then\n"),
     (V + "test_auth_rejects", "vps/mosquitto-s3g.conf", "allow_anonymous false", "allow_anonymous true"),
     (V + "test_acl", "vps/acl", "user app\ntopic write s3g/+/up\ntopic write s3g/+/app\ntopic read s3g/+/down",

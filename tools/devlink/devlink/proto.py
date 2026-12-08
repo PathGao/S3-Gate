@@ -20,9 +20,10 @@ TYPE_NAMES = {
 }
 
 # 第 2 节的下行命令
-DOWN_OPS = {"mark", "logs", "reboot", "wifi", "ota", "ota_cancel", "cd_ack"}
-# send 工具只放行这些：ota 只能走 push_ota（gate 记录、限速、autopilot 护栏、签名都在那里）
-SEND_OPS = DOWN_OPS - {"ota"}
+DOWN_OPS = {"mark", "logs", "reboot", "wifi", "ota", "ota_cancel", "cd_ack", "e2e_ack"}
+# send 工具只放行这些：ota 只能走 push_ota（gate 记录、限速、autopilot 护栏、签名都在那里）；
+# e2e_ack 只由 bridge 收到圆屏的 e2e 请求时自动回（它证明回路通了，让 agent 手发就能替坏固件转正）
+SEND_OPS = DOWN_OPS - {"ota", "e2e_ack"}
 
 
 def topic_up(dev: str) -> str:

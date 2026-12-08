@@ -115,6 +115,23 @@ static void test_bad(void)
     CHECK(dl_cmd_parse(s, 13, &c) == NULL);
 }
 
+// 新固件自检的端到端确认：只要 sid（数字或全数字字符串）
+static void test_e2e_ack(void)
+{
+    dl_cmd_t c;
+    CHECK(P("{\"op\":\"e2e_ack\",\"sid\":7}", &c) == NULL);
+    CHECK_EQ(c.op, DL_CMD_E2E_ACK);
+    CHECK_EQ(c.sid, 7);
+    CHECK(P("{\"op\":\"e2e_ack\",\"sid\":\"0\"}", &c) == NULL);
+    CHECK_EQ(c.sid, 0);
+    const char *e = P("{\"op\":\"e2e_ack\"}", &c);
+    CHECK(e && strcmp(e, "sid") == 0);
+    CHECK_EQ(c.op, DL_CMD_BAD);
+    CHECK(strcmp(c.opname, "e2e_ack") == 0);
+    e = P("{\"op\":\"e2e_ack\",\"sid\":-1}", &c);
+    CHECK(e && strcmp(e, "sid") == 0);
+}
+
 int main(void)
 {
     RUN(test_simple_ops);
@@ -122,6 +139,7 @@ int main(void)
     RUN(test_wifi);
     RUN(test_ota);
     RUN(test_ota_sig);
+    RUN(test_e2e_ack);
     RUN(test_bad);
     return DONE();
 }

@@ -299,6 +299,43 @@ static void ota_task(void *arg)
     vTaskDelete(NULL);
 }
 
+// ---------- 新固件自检：WiFi 能不能连上 ----------
+// 和下载共用 s_task_on：同一时刻只有一个任务碰 WiFi。连上以后马上关，WiFi 不常开（省电，射频留给 BLE）
+enum { WCHK_IDLE, WCHK_RUN, WCHK_OK, WCHK_FAIL };
+static atomic_int s_wchk;
+
+static void wifi_check_task(void *arg)
+{
+    const char *err = wifi_up();
+    wifi_down();
+    if (err) ESP_LOGW(TAG, "自检：热点连不上（%s）", err);
+    else ESP_LOGI(TAG, "自检：热点连上了，拿到 IP，已断开");
+    atomic_store(&s_wchk, err ? WCHK_FAIL : WCHK_OK);
+    atomic_store(&s_task_on, false);
+    vTaskDelete(NULL);
+}
+
+bool dl_otax_wifi_check(void)
+{
+    bool off = false;
+    if (!atomic_compare_exchange_strong(&s_task_on, &off, true)) return false;   // 下载任务正在用 WiFi
+    atomic_store(&s_wchk, WCHK_RUN);
+    if (xTaskCreatePinnedToCore(wifi_check_task, "dl_wchk", TASK_STACK, NULL, TASK_PRIO, NULL, 0) != pdPASS) {
+        atomic_store(&s_wchk, WCHK_IDLE);
+        atomic_store(&s_task_on, false);
+        return false;
+    }
+    return true;
+}
+
+int dl_otax_wifi_result(void)
+{
+    int r = atomic_load(&s_wchk);
+    if (r != WCHK_OK && r != WCHK_FAIL) return -1;
+    atomic_store(&s_wchk, WCHK_IDLE);
+    return r == WCHK_OK;
+}
+
 static void apply(uint32_t sid)
 {
     const esp_partition_t *p = esp_ota_get_next_update_partition(NULL);

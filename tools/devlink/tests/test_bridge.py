@@ -146,3 +146,19 @@ def test_voice_and_core_within_limit_kept(br):
     assert br.db.execute("SELECT COUNT(*) FROM marks WHERE wav_path IS NOT NULL").fetchone()[0] == 1
     assert br.db.execute("SELECT COUNT(*) FROM coredumps").fetchone()[0] == 1
     assert br.db.execute("SELECT COUNT(*) FROM events WHERE ev='_oversize'").fetchone()[0] == 0
+
+
+# ---------- 新固件自检的端到端确认 ----------
+
+def test_e2e_request_gets_ack_with_same_sid(br):
+    """圆屏的 e2e 请求：bridge 提交后回 e2e_ack，带同一个 sid；不碰 OTA 会话状态。"""
+    add_session(br, 7, "7777777777777777", "applied")
+    br.ev("D1", {"ev": "e2e", "sid": 7})
+    assert br.pending_jobs == [("e2e_ack", 7)]
+    assert sessions(br) == {7: "applied"}
+
+
+def test_e2e_request_without_sid_acks_zero(br):
+    """没有会话号的待验证开机（不是 WiFi OTA 来的）：按 sid 0 回。"""
+    br.ev("D1", {"ev": "e2e"})
+    assert br.pending_jobs == [("e2e_ack", 0)]
