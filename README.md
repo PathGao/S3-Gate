@@ -19,6 +19,10 @@ tools/idf.sh build
 tools/idf.sh -p /dev/cu.usbmodem101 flash monitor
 ```
 
+2026-12-08 起换了分区表（OTA 双分区 + 崩溃转储），之前刷过的板子要用上面的 `flash` 整刷一次（bootloader、分区表、应用一起写），之后照常。
+
+作者自己调试用的现场回传（devlink，默认关）见 [docs/devlink.md](docs/devlink.md)。
+
 电脑上跑算法测试：
 
 ```bash

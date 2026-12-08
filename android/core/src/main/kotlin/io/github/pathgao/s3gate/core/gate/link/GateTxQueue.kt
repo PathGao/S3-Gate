@@ -17,9 +17,9 @@ class GateTxQueue(private val maxText: Int = 120) {
     val textCount get() = text.size
     val binaryEmpty get() = binary.isEmpty()
 
-    fun sendText(msg: String) {
-        // devlink 下行命令（`#DL,`）每条都要到，不做同类替换：wifi 后紧跟 ota 时不能把 wifi 顶掉
-        val i = if (msg.startsWith(DEVLINK)) -1 else classOf(msg).let { k -> text.indexOfFirst { classOf(it) == k } }
+    /** [merge] = false：这条每条都要到，不顶替同类旧的一条（个人版的调试命令：前一条设置紧跟后一条时不能被顶掉） */
+    fun sendText(msg: String, merge: Boolean = true) {
+        val i = if (!merge) -1 else classOf(msg).let { k -> text.indexOfFirst { classOf(it) == k } }
         if (i >= 0) { text[i] = msg; return }
         if (text.size >= maxText) text.removeFirst()
         text.addLast(msg)
@@ -61,7 +61,6 @@ class GateTxQueue(private val maxText: Int = 120) {
     fun clear() { text.clear(); binary.clear() }
 
     companion object {
-        private const val DEVLINK = "#DL,"
 
         /**
          * 同类替换的「类」。

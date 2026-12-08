@@ -51,7 +51,7 @@ data class DevlinkStatus(
  * ```
  * BLE 通知(0x01) ─up()─▶ Outbox ─drain─▶ publish QoS1 ─PUBACK─▶ ack
  *                         └ 没连上 MQTT 时写盘，连上后按顺序补发
- * MQTT down ─校验(JSON、长度 ≤ MTU−3)─▶ GateHub.sendDevlink("#DL,…") ─文字道─▶ BLE 写
+ * MQTT down ─校验(JSON、长度 ≤ MTU−3)─▶ GateHub.sendRaw("#DL,…") ─文字道─▶ BLE 写
  * ```
  * 状态只在 [scope]（单线程）里读写；HiveMQ 的回调先切回来。
  */
@@ -130,7 +130,7 @@ object DevlinkHub {
         _config.value = _config.value.copy(wifiSsid = ssid, wifiPass = pass).also { DevlinkConfig.save(ctx, it) }
         return when (val r = Devlink.downlink(Devlink.wifi(ssid, pass), GateHub.mtu)) {
             is Devlink.Down.Rejected -> "没发：${r.why}"
-            is Devlink.Down.Ok -> if (GateHub.sendDevlink(r.text)) "已发给仪表" else "仪表没连上，没发"
+            is Devlink.Down.Ok -> if (GateHub.sendRaw(r.text)) "已发给仪表" else "仪表没连上，没发"
         }
     }
 
@@ -243,7 +243,7 @@ object DevlinkHub {
         val json = String(payload, Charsets.UTF_8)
         val why = when (val r = Devlink.downlink(json, GateHub.mtu)) {
             is Devlink.Down.Rejected -> r.why
-            is Devlink.Down.Ok -> if (GateHub.sendDevlink(r.text)) null else "仪表没连上"
+            is Devlink.Down.Ok -> if (GateHub.sendRaw(r.text)) null else "仪表没连上"
         }
         if (why != null) {
             downDropped++

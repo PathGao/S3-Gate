@@ -32,6 +32,13 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
+    // 公开版不带 devlink（作者个人的现场调试回传，docs/devlink.md）；个人版多编 src/personal、src/testPersonal
+    flavorDimensions += "edition"
+    productFlavors {
+        create("public") { dimension = "edition" }
+        create("personal") { dimension = "edition" }
+    }
+
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -54,7 +61,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.coroutines.android)
     implementation(libs.amap.navi)
-    implementation(libs.hivemq.mqtt)
+    "personalImplementation"(libs.hivemq.mqtt)   // devlink 中转的 MQTT 客户端，只进个人版
     // 假仪表（core 的 FakeGate）只进 debug 包（docs/phone-app-design.md 第 7 节）
     debugImplementation(testFixtures(project(":core")))
 

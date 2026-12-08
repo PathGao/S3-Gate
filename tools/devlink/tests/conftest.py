@@ -170,7 +170,7 @@ mkdir -p build
 { echo ELF; cat main/app.c; } > build/S3-Gate.elf
 echo '{"app_bin": "S3-Gate.bin", "app_elf": "S3-Gate.elf"}' > build/project_description.json
 mkdir -p build/config
-printf '#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1\n#define CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH 1\n' > build/config/sdkconfig.h
+printf '#define CONFIG_DEVLINK 1\n#define CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE 1\n#define CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH 1\n' > build/config/sdkconfig.h
 """
 
 
@@ -197,4 +197,5 @@ GATE_TOML = """
 [gate]
 test_cmd = "! grep -q BREAK main/app.c"
 build_cmd = "tools/fake_build.sh"
+build_dir = "build"
 """

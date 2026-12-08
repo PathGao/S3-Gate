@@ -386,12 +386,12 @@ class GateSession(
     }
 
     /**
-     * devlink 下行命令（docs/devlink.md 第 2 节）：`#DL,<json>` 走文字道。内容和长度由调用方校验过。
-     * 没连上返回 false（丢掉，不排队：Mac 那边靠圆屏的 ack 判断有没有到）
+     * 原样走文字道的一条，每条都要到（不顶替同类旧消息）。内容和长度由调用方校验过（个人版的调试命令用）。
+     * 没连上返回 false（丢掉，不排队）
      */
-    fun sendDevlink(text: String): Boolean {
+    fun sendRaw(text: String): Boolean {
         if (!state.connected) return false
-        send(text); return true
+        queue.sendText(text, merge = false); kick(); return true
     }
 
     private fun extReady(): String? = when {

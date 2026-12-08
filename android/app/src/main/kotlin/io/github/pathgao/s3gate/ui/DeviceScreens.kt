@@ -85,10 +85,7 @@ fun DeviceScreen(nav: Nav) {
                 RowValue(g.clockSentUtcMs?.takeIf { g.connected }?.let(::hhmmss) ?: "--")
             }
             ListRow("关于与诊断", icon = OrIcons.Info, subtitle = "版本、协议日志", onClick = { nav.open(Page.About) })
-            val dl by io.github.pathgao.s3gate.devlink.DevlinkHub.config.collectAsStateWithLifecycle()
-            ListRow("开发调试", icon = OrIcons.Code, subtitle = "调试数据转到服务器，命令转给仪表", onClick = { nav.open(Page.Devlink) }) {
-                RowValue(if (dl.enabled) "开" else "关")
-            }
+            io.github.pathgao.s3gate.flavor.Flavor.DeviceRows(nav)
             ListRow("重新看新手引导", icon = OrIcons.Help, subtitle = "权限、配对、车型、导航", onClick = { Onboarding.open() })
         }
         if (fake) ActionButton("断开假仪表", GateHub::stopFake, Modifier.fillMaxWidth(), icon = OrIcons.Close, kind = ButtonKind.OUTLINE)

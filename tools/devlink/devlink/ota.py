@@ -40,7 +40,7 @@ class Refused(Exception):
 # 2. 固件里的「救命代码」：OTA 下载和切换、签名验证、自检判定、帧编解码、命令解析、devlink 的 Kconfig。
 #    改坏了，新固件可能转正以后再也收不到 OTA，修好的固件推不进去。这些只能由人审核后手动推送。
 # 以 / 结尾 = 整个目录；带 * ? [ 的按 fnmatch（* 也匹配 /）；其余是完整路径
-PROTECTED = ["tools/devlink/", "README.md", "test/", "tools/idf.sh", "CMakeLists.txt", "components/*/CMakeLists.txt",
+PROTECTED = ["tools/devlink/", "README.md", "test/", "tools/idf.sh", "tools/idf-devlink.sh", "sdkconfig.devlink", "CMakeLists.txt", "components/*/CMakeLists.txt",
              "sdkconfig.defaults", "partitions.csv",
              "components/devlink/devlink.c", "components/devlink/Kconfig",
              "components/devlink/dl_ota*", "components/devlink/dl_valid*", "components/devlink/dl_sig*",
@@ -213,7 +213,7 @@ def push_ota(cfg: Config, dev: str, build_dir: Path | None = None, dry_run: bool
     if not bd or not bd.exists():
         raise Refused(f"构建目录不存在：{bd}（参数 build_dir 或配置 [ota] build_dir）")
     bin_p, elf_p = find_artifacts(bd)
-    repo = Path(git(bd.parent if bd.name == "build" else bd, "rev-parse", "--show-toplevel"))
+    repo = Path(git(bd.parent if bd.name.startswith("build") else bd, "rev-parse", "--show-toplevel"))
     bin_sha = sha256_file(bin_p)
     size = bin_p.stat().st_size
     elf_sha = sha256_file(elf_p)

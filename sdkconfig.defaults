@@ -67,7 +67,8 @@ CONFIG_BOOTLOADER_COMPILER_OPTIMIZATION_PERF=y
 # 推送、LVGL 干活时各持一把 CPU_FREQ_MAX 锁（disp.c）
 CONFIG_PM_ENABLE=y
 
-# devlink（docs/devlink.md，2026-12-08）
+# 下面这组公开版和个人版（tools/idf-devlink.sh，开 devlink）都开：分区表（partitions.csv）也是同一张，两种构建来回刷不用整片擦。
+# 公开版不做 OTA，回滚只对 OTA 切过去的固件起作用；崩溃转储照写进 coredump 分区，只是没有 devlink 不会上传（docs/devlink.md，2026-12-08）
 # 新固件启动后处于待验证状态：界面稳定 30 秒（重启前手机连着的还要 90 秒内重连）才确认，确认前崩溃重启 bootloader 自动回到旧固件
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # 崩溃时把 core dump 写进 coredump 分区（ELF 格式，Mac 端用对应固件的 ELF 解调用栈）；开机发现有就经手机上传，收到 cd_ack 才擦

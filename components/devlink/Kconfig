@@ -2,9 +2,10 @@ menu "devlink 现场调试回传"
 
 config DEVLINK
     bool "devlink：日志、指标、崩溃转储经手机上传，OTA 自动更新"
-    default y
+    default n
     help
-        关掉时组件不编译，devlink.h 里的接口都是空函数（docs/devlink.md）。
+        个人调试用，公开版默认关。关掉时组件不编译，devlink.h 里的接口都是空函数（docs/devlink.md）。
+        要开就用 tools/idf-devlink.sh 构建（多读 sdkconfig.devlink，构建目录 build-devlink）。
 
 config DEVLINK_LOG_RING_KB
     int "日志环形缓冲（KB，放 PSRAM）"

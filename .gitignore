@@ -35,3 +35,6 @@ dependencies.lock.bak
 # 大字体源文件，从官方地址下载（见 tools/gen_fonts.sh 开头）
 /tools/fonts/NotoSansCJKsc-Medium.otf
 /tools/fonts/NotoSansSC-Bold.otf
+
+# 本机的 Claude Code MCP 配置（devlink 的 MCP server），个人用，不进仓库
+/.mcp.json

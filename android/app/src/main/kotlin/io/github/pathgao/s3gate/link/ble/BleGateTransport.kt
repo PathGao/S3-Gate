@@ -15,9 +15,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.SystemClock
-import io.github.pathgao.s3gate.core.devlink.Devlink
 import io.github.pathgao.s3gate.core.gate.link.TransportEvent
-import io.github.pathgao.s3gate.devlink.DevlinkHub
+import io.github.pathgao.s3gate.flavor.Flavor
 import io.github.pathgao.s3gate.gate.GatePort
 import io.github.pathgao.s3gate.gate.GateTransport
 import kotlinx.coroutines.CoroutineDispatcher
@@ -150,12 +149,12 @@ class BleGateTransport(
     }
 
     /**
-     * 通知分流（docs/devlink.md 第 1 节）：首字节 0x01 是 devlink 帧，原样交给中转，不进文字解析、不记协议日志；
+     * 通知分流：版本扩展先看（个人版把首字节 0x01 的调试帧原样交给中转，不进文字解析、不记协议日志）；
      * 其余照旧按 UTF-8 文字交给会话
      */
     private fun deliver(value: ByteArray) {
-        if (Devlink.isFrame(value)) DevlinkHub.up(value)
-        else scope.launch { port.onNotify(String(value, Charsets.UTF_8)) }
+        if (Flavor.onNotify(value)) return
+        scope.launch { port.onNotify(String(value, Charsets.UTF_8)) }
     }
 
     private val callback = object : BluetoothGattCallback() {

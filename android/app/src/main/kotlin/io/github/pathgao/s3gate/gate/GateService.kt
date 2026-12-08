@@ -39,15 +39,15 @@ class GateService : Service() {
         } else startForeground(ID, n)
         registerReceiver(tz, IntentFilter(Intent.ACTION_TIMEZONE_CHANGED))
         GateHub.startBle()
-        // devlink 中转跟着这个服务跑（docs/devlink.md），「开发调试」没打开时它什么都不做
-        io.github.pathgao.s3gate.devlink.DevlinkHub.start()
+        // 版本相关的后台（个人版：调试中转）跟着这个服务跑
+        io.github.pathgao.s3gate.flavor.Flavor.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
 
     override fun onDestroy() {
         unregisterReceiver(tz)
-        io.github.pathgao.s3gate.devlink.DevlinkHub.stop()
+        io.github.pathgao.s3gate.flavor.Flavor.stop()
         GateHub.stopBle()
         super.onDestroy()
     }

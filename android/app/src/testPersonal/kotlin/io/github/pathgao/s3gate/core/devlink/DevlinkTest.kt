@@ -74,7 +74,8 @@ class DevlinkTest {
 
     @Test fun devlinkCommandsAreNeverMerged() {
         val q = GateTxQueue()
-        q.sendText("""#DL,{"op":"wifi"}"""); q.sendText("#SM,1"); q.sendText("""#DL,{"op":"ota"}"""); q.sendText("#SM,2")
+        // GateSession.sendRaw 用 merge = false 排队
+        q.sendText("""#DL,{"op":"wifi"}""", merge = false); q.sendText("#SM,1"); q.sendText("""#DL,{"op":"ota"}""", merge = false); q.sendText("#SM,2")
         val out = generateSequence { q.next() }.map { String(it) }.toList()
         assertEquals(listOf("""#DL,{"op":"wifi"}""", "#SM,2", """#DL,{"op":"ota"}"""), out)
     }

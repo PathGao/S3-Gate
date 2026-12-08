@@ -88,7 +88,7 @@ MCP 工具：`status`、`logs`（since/until、mark 前后 N 秒、grep、limit�
 ## 4. 推固件
 
 ```bash
-dl devlink-gate              # 主机测试（README 里那组 cc 命令）+ tools/idf.sh build + 核对构建配置，记进库
+dl devlink-gate              # 主机测试（README 里那组 cc 命令）+ tools/idf-devlink.sh build（个人版，开 devlink）+ 核对构建配置，记进库
 dl devlink-call push_ota '{"dry_run": true}'
 dl devlink-call push_ota
 ```
@@ -106,7 +106,7 @@ gate 的主机测试读仓库 README「电脑上跑算法测试」下面那个�
 ```
 claude -p --output-format json --permission-mode dontAsk --permission-prompts none \
   --mcp-config ~/.s3gate-devlink/cycles/<N>-mcp.json --strict-mcp-config --max-budget-usd 5 \
-  --allowedTools Read Edit Write Glob Grep mcp__devlink__* "Bash(<gate 命令>*)" "Bash(tools/idf.sh build*)" \
+  --allowedTools Read Edit Write Glob Grep mcp__devlink__* "Bash(<gate 命令>*)" "Bash(tools/idf-devlink.sh build*)" \
                  "Bash(cc *)" "Bash(/tmp/test_*)" "Bash(git add*)" "Bash(git commit*)" "Bash(git status*)" …
 ```
 
@@ -114,7 +114,7 @@ prompt 模板是 `tools/devlink/autopilot/prompt.md`。没有 git push、reset�
 
 代码里的护栏（除了 push_ota 那几条）：
 
-- autopilot 轮次里的 push_ota 另查：在 `devlink-auto` 分支、本轮恰好 1 个 commit、是起点的后代、本轮没推过、没熔断，并且从上次成功推送的 commit（没推过就是 autopilot 第一轮开始时的 HEAD）到 HEAD 的完整差异没碰受保护路径。受保护路径有两类。一是 gate 会执行或读取的东西：`tools/devlink/`、`README.md`、`test/`、`tools/idf.sh`、`CMakeLists.txt`、`components/*/CMakeLists.txt`、`sdkconfig.defaults`、`partitions.csv`。二是固件里的救命代码（OTA 下载和切换、签名验证、自检判定、帧编解码、命令解析）：`components/devlink/devlink.c`、`components/devlink/Kconfig`、`components/devlink/dl_ota*`、`dl_valid*`、`dl_sig*`、`dl_frame*`、`dl_cmd*`、`dl_evfmt*`（都在 `components/devlink/` 下），以及 `main/ble.c` 里 devlink 的分流。匹配方式：以 `/` 结尾是目录前缀，带 `*` 的按 fnmatch，其余是完整路径。`main/ble.c` 不整份保护（它还管 MotoNav、码表传感器、OBD 等全部蓝牙功能），只看差异里增删的行和改动所在的函数，含 `#DL,`、`devlink`、`ble_phone_bin`、`ble_phone_mtu`、`ble_phone_rssi`、`ble_phone_bulk_ms`、`s_dl_bulk_ms` 就拒绝。配置里的 `protected_paths` 只能往上加。救命代码只能由人审核后手动推送（人跑 `push_ota` 不受这条限制）。
+- autopilot 轮次里的 push_ota 另查：在 `devlink-auto` 分支、本轮恰好 1 个 commit、是起点的后代、本轮没推过、没熔断，并且从上次成功推送的 commit（没推过就是 autopilot 第一轮开始时的 HEAD）到 HEAD 的完整差异没碰受保护路径。受保护路径有两类。一是 gate 会执行或读取的东西：`tools/devlink/`、`README.md`、`test/`、`tools/idf.sh`、`tools/idf-devlink.sh`、`sdkconfig.devlink`、`CMakeLists.txt`、`components/*/CMakeLists.txt`、`sdkconfig.defaults`、`partitions.csv`。二是固件里的救命代码（OTA 下载和切换、签名验证、自检判定、帧编解码、命令解析）：`components/devlink/devlink.c`、`components/devlink/Kconfig`、`components/devlink/dl_ota*`、`dl_valid*`、`dl_sig*`、`dl_frame*`、`dl_cmd*`、`dl_evfmt*`（都在 `components/devlink/` 下），以及 `main/ble.c` 里 devlink 的分流。匹配方式：以 `/` 结尾是目录前缀，带 `*` 的按 fnmatch，其余是完整路径。`main/ble.c` 不整份保护（它还管 MotoNav、码表传感器、OBD 等全部蓝牙功能），只看差异里增删的行和改动所在的函数，含 `#DL,`、`devlink`、`ble_phone_bin`、`ble_phone_mtu`、`ble_phone_rssi`、`ble_phone_bulk_ms`、`s_dl_bulk_ms` 就拒绝。配置里的 `protected_paths` 只能往上加。救命代码只能由人审核后手动推送（人跑 `push_ota` 不受这条限制）。
 - 每轮结束查 main 没动、分支只前进，否则熔断。分支上比上次成功推送多出来的 commit（被拒的、gate 不过的、推送后又提交的）存成 `~/.s3gate-devlink/cycles/<N>-rejected.patch`，然后在 autopilot 专用 worktree 里 reset 回上次成功推送的 commit，不留给下一轮。
 - 熔断：同一崩溃签名（调用栈前 4 帧函数名的哈希）在修复推送后又出现 2 次，或新固件被回滚 2 次。熔断后不再开新轮，journal 写「需要人处理」。处理完：`dl devlink-autopilot --resume`（同时清掉推送基线，下一轮开始时的 HEAD 是新基线，所以先把分支整理好再 resume）。
 

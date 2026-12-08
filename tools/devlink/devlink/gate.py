@@ -24,9 +24,9 @@ from . import store
 
 DEVLINK_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_TEST_CMD = f"bash {DEVLINK_DIR / 'autopilot' / 'host_tests.sh'}"
-DEFAULT_BUILD_CMD = "tools/idf.sh build"
+DEFAULT_BUILD_CMD = "tools/idf-devlink.sh build"   # 个人版（开 devlink），产物在 build-devlink/
 # 构建产物里必须是 1 的配置
-REQUIRED_CONFIG = ["CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE", "CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH"]
+REQUIRED_CONFIG = ["CONFIG_DEVLINK", "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE", "CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH"]
 
 
 def git(repo: Path, *args: str) -> str:
@@ -75,7 +75,7 @@ def gate_cfg(cfg: cfgmod.Config) -> dict:
     return {
         "test_cmd": g.get("test_cmd", DEFAULT_TEST_CMD),
         "build_cmd": g.get("build_cmd", DEFAULT_BUILD_CMD),
-        "build_dir": g.get("build_dir", "build"),
+        "build_dir": g.get("build_dir", "build-devlink"),
         "timeout_s": int(g.get("timeout_s", 1800)),
     }
 

@@ -76,7 +76,7 @@ def allowed_tools(cfg: cfgmod.Config) -> list[str]:
         "Read", "Edit", "Write", "Glob", "Grep",
         *[f"mcp__devlink__{t}" for t in MCP_TOOLS],
         f"Bash({gate_command(cfg)}*)",
-        "Bash(tools/idf.sh build*)",
+        "Bash(tools/idf-devlink.sh build*)",
         "Bash(cc *)",
         "Bash(/tmp/test_*)",
         "Bash(git add*)",

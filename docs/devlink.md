@@ -1,6 +1,12 @@
 # devlink：现场调试回传
 
-核对日期：2026-12-08。状态：开发中（分支 `devlink`）。
+核对日期：2026-12-08。状态：在 main 里，作者个人调试用，默认关（`CONFIG_DEVLINK=n`）。
+
+开关：
+
+- 固件：公开版 `tools/idf.sh build`（`build/`）不带 devlink；个人版 `tools/idf-devlink.sh build`（`build-devlink/`，多读 `sdkconfig.devlink`）。两种构建用同一张分区表，来回刷不用整片擦。个人版构建还要仓库外的 OTA 签名密钥（第 2 节）。
+- App：`publicDebug`/`publicRelease` 不带 devlink，`personalDebug`/`personalRelease` 带（Gradle productFlavors，devlink 源码只在 `android/app/src/personal/`）。
+- Mac 端：`tools/devlink/`，配置和密钥在 `~/.s3gate-devlink/`，不进仓库。
 
 圆屏在车上实测时，把日志、指标、崩溃转储、按键标记和语音送到 Mac 上的 agent；agent 改完代码，把新固件推回圆屏。全程不插 USB，不经过任何 Claude App。
 
