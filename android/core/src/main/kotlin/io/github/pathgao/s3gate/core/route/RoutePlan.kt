@@ -28,7 +28,7 @@ object RoutePlan {
     fun hasHighwaySwitch(m: Mode) = m != Mode.BIKE
 
     /**
-     * 摩托：躲拥堵 + 按开关不走高速（车型 11 摩托车，SDK 自己避开禁摩路段）；汽车：躲拥堵 + 按开关；
+     * 摩托：躲拥堵 + 按开关不走高速（按汽车算，高德摩托车型是收费接口）；汽车：躲拥堵 + 按开关；
      * 都要多路线对比。按分享路线跟随（有途经点串起来）时只要一条。
      */
     fun strategy(m: Mode, noHighway: Boolean, multiple: Boolean = true) =

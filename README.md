@@ -14,6 +14,8 @@
 
 ## 构建与烧录
 
+从零装环境、申请高德和和风的 Key、编安卓 App，见 [docs/DEVELOPING.md](docs/DEVELOPING.md)。
+
 ```bash
 tools/idf.sh build
 tools/idf.sh -p /dev/cu.usbmodem101 flash monitor
