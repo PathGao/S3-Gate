@@ -228,7 +228,9 @@ static void poll_batt(void)
 {
     uint8_t st[2], pct, v[2];
     if (rd(s_axp, AXP_STATUS1, st, 2)) return;
-    ride_state_t b = {0};
+    // 只在 sys 任务里调。ride_state_t 约 1.8 KB，放栈上会撑爆 3 KB 的 sys 栈（2026-12-08 实机栈溢出）
+    static ride_state_t b;
+    memset(&b, 0, sizeof b);
     b.sys_usb = st[0] & 0x20;
     b.sys_batt = st[0] & 0x08;
     b.sys_charging = (st[1] >> 5 & 0x03) == 0x01;

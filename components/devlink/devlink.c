@@ -421,10 +421,10 @@ static void cd_init(void)
 {
     if (esp_core_dump_image_check() != ESP_OK) return;
     if (esp_core_dump_image_get(&s_cd_addr, &s_cd_size) != ESP_OK || !s_cd_size) return;
-    esp_core_dump_summary_t *sum = heap_caps_malloc(sizeof *sum, MALLOC_CAP_SPIRAM);
-    if (sum && esp_core_dump_get_summary(sum) == ESP_OK) snprintf(s_cd_fw, sizeof s_cd_fw, "%.16s", (char *)sum->app_elf_sha256);
-    else snprintf(s_cd_fw, sizeof s_cd_fw, "%.16s", esp_app_get_elf_sha256_str());
-    free(sum);
+    // 不调 esp_core_dump_get_summary：2026-12-08 实机上栈溢出留下的转储让它在开机时 MMU 访问出错，
+    // 每次开机都崩，崩完转储还在，死循环（只能 USB 擦 coredump 分区）。fw 取当前固件的；
+    // 转储里自带 ELF 的 sha，Mac 端解析时再核对
+    snprintf(s_cd_fw, sizeof s_cd_fw, "%.16s", esp_app_get_elf_sha256_str());
     s_cd_st = CD_UP;
     s_cd_off = 0;
     dl_event("{\"ev\":\"coredump\",\"bytes\":%lu}", (unsigned long)s_cd_size);
