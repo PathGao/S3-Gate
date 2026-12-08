@@ -16,8 +16,8 @@
 #define C_ORANGE  0xFF7A1A
 #define C_PILL    0x1E1E22
 
-// 罪恶都市配色：粉街区、深灰路、亮绿地、亮蓝水、品红路线
-#define C_BLOCK   0xEDC6CE
+// 白街区、深灰路、亮绿地、亮蓝水、品红路线（视频里街区发粉是拍摄偏色，实物是白的）
+#define C_BLOCK   0xF2F1EF
 #define C_ROAD    0x3A3A42
 #define C_PARK    0x4CC94A
 #define C_WATER   0x4A9BE8
@@ -139,9 +139,9 @@ static void create(lv_obj_t *p)
     s_turn_pm = -1;
     s_dir = 0;
     s_root = uk_box(p, UK_W, UK_W, 0, C_BLOCK, 0, LV_ALIGN_CENTER, 0, 0);
-    // 视角同 M04/M05：车在 (233, 275)，每像素 0.42 米，全彩帧带立体楼块（楼顶浅粉、背光面深粉）
+    // 视角同 M04/M05：车在 (233, 275)，每像素 0.42 米，全彩帧带立体楼块（楼顶白、背光面浅灰）
     s_mst = (uk_map_style_t){0, 0, UK_W, UK_W, 0, MK_X, 275, 0.42f, {C_BLOCK, C_ROAD, C_PARK, C_WATER}, C_BLOCK,
-                             C_ROUTE, C_INK, 0, 9, 2, false, true, .bld_roof = 0xF7DCE2, .bld_side = 0xC89AA5};
+                             C_ROUTE, C_INK, 0, 9, 2, false, true, .bld_roof = 0xFFFFFF, .bld_side = 0xC4C3C1};
     s_map = uk_map(s_root, &s_mst);
 
     s_trip = uk_trip_ring(s_root, RING_R, TRIP_W);

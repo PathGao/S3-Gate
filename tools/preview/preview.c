@@ -438,6 +438,10 @@ static const scene_t moto[] = {
                    .light_dist_m = 140, .traf = {2, {{2000, 4500, 2}, {9000, 12000, 3}}}},
      .img = {"进入 世纪大道"}, .dial = "wire", .taps = 1},
     // bms：点一下切到浅色版，配色存在静态变量里，必须是 bms 的最后一个
+    // hud（M17）：右弯中，横向 G -0.27（向左甩）、纵向 0.11、压弯 22°、电量 76%、航向 35°
+    {"hud_ride", {.phone_connected = true, .phone_msg_ms = NOW, .speed_kmh = 48, .speed_src = SPD_PHONE, .has_g = true,
+                  .g_lat = -0.27f, .g_lon = 0.11f, .has_lean = true, .lean_deg = 22, .sys_batt = true, .sys_batt_pct = 76,
+                  .pos_ok = true, .pos_hdg = 35}, .dial = "hud"},
     {"bms_pal1", {.phone_connected = true, .phone_msg_ms = NOW, .speed_kmh = 42, .speed_src = SPD_PHONE}, .dial = "bms", .taps = 1},
 #define MAPS(h) {NAVX('R', 180, 90, 42), .pos_ok = true, .pos_hdg = h}
     {"map_pal0", MAPS(0), .dial = "map"},

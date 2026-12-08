@@ -205,6 +205,11 @@ gen font_bcm_40 40 4 "$T/BarlowCondensed-Medium.ttf" --symbols "0123456789.-"
 gen font_bcs_150 150 4 "$T/BarlowCondensed-SemiBold.ttf" --symbols "0123456789-"
 # car_band：JetBrainsMono-MediumItalicSZ 由 JetBrainsMono-Italic[wght].ttf 用 fontTools instancer 切 wght=500，再把「0」映射到斜杠零 zero.zero
 gen font_jbi5_117 117 4 "$T/JetBrainsMono-MediumItalicSZ.ttf" --symbols "0123456789-"
+# moto_hud（M17）：车速 Orbitron Black 斜切 10°（tools/fonts/Orbitron-BlackSlant10.ttf，fontTools 从 Orbitron[wght] 切 wght=900 再斜切）60；
+# G 值、胎压 Oxanium SemiBold 22；小标签 Oxanium SemiBold 12
+gen font_orbs_60 60 4 "$T/Orbitron-BlackSlant10.ttf" --symbols "0123456789-"
+gen font_oxs_22 22 4 "$T/Oxanium-SemiBold.ttf" --symbols "0123456789-.+GBar°"
+gen font_oxs_12 12 4 "$T/Oxanium-SemiBold.ttf" -r 0x20-0x5f
 # car_graffiti：Jost-Medium 由 Jost[wght].ttf 用 fontTools instancer 切 wght=500（笔画量出来比 Bold 细）
 gen font_jo5_173 173 4 "$T/Jost-Medium.ttf" --symbols "0123456789-"
 # car_white：Noto Sans CJK SC Medium（OFL，见 OFL-NotoSansCJK.txt），比 font_cn_14（Normal）粗、比 font_cnb_14（Bold）细

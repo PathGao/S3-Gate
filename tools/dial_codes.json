@@ -1241,6 +1241,18 @@
    "side": false,
    "palettes": 1,
    "fw_index": 15
+  },
+  {
+   "code": "M17",
+   "name": "moto_hud",
+   "mode": 0,
+   "series": "M",
+   "group": "车速大字",
+   "order": 17,
+   "desc": "科幻 HUD 车速+G 值",
+   "side": false,
+   "palettes": 1,
+   "fw_index": 16
   }
  ]
 }
