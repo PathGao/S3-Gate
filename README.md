@@ -28,7 +28,7 @@ tools/idf.sh -p /dev/cu.usbmodem101 flash monitor
 ```bash
 cc -I main test/test_level.c main/level.c -lm -o /tmp/test_level && /tmp/test_level
 cc -I main test/test_rot.c main/rot.c -lm -o /tmp/test_rot && /tmp/test_rot
-cc -I main test/test_s3ext.c main/s3ext.c main/climb_view.c main/motonav.c -lm -o /tmp/test_s3ext && /tmp/test_s3ext
+cc -I main test/test_s3ext.c main/s3ext.c main/climb_view.c main/motonav.c main/phone_apply.c -lm -o /tmp/test_s3ext && /tmp/test_s3ext
 cc -I main test/test_ride_model.c main/ride_model.c main/power_est.c main/model.c main/coach.c main/s3ext.c main/climb_view.c main/hr.c -lm -o /tmp/test_ride_model && /tmp/test_ride_model
 cc -I main test/test_model.c main/model.c main/coach.c -lm -o /tmp/test_model && /tmp/test_model
 cc -I main test/test_coach.c main/coach.c -lm -o /tmp/test_coach && /tmp/test_coach

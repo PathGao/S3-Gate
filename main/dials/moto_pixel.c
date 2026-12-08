@@ -785,4 +785,4 @@ static void arrive_stats(const ride_state_t *s)
     else uk_text(s_stat_max, "MAX --");
 }
 
-const dial_t dial_moto_pixel = {"pixel", create, update, NULL, NULL, DIAL_MAIN};
+const dial_t dial_moto_pixel = {"pixel", create, update, NULL, NULL, DIAL_MAIN, .own_stale = true};

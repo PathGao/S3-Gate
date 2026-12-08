@@ -151,6 +151,8 @@ void s3ext_parse(const uint8_t *p, size_t n, s3_msg_t *m)
         if (q == end) m->kind = S3_PROFILE;
     } else if (len == 3 && starts(s, len, "#CC")) {
         m->kind = S3_CLIMB_CLEAR;
+    } else if (len == 3 && starts(s, len, "#SA")) {
+        m->kind = S3_NAV_ALIVE;
     } else if (len == 5 && starts(s, len, "#SN,0")) {
         m->kind = S3_NOTE_CLEAR;
     } else if (starts(s, len, "#SN,")) {
@@ -344,6 +346,9 @@ void s3ext_apply(ride_state_t *s, const s3_msg_t *m, int64_t now)
         break;
     case S3_NOTE_CLEAR:
         s->note_on = false;
+        break;
+    case S3_NAV_ALIVE:
+        if (s->nav_active) s->nav_alive_ms = now;   // 导航开始前来的不算
         break;
     default:
         break;

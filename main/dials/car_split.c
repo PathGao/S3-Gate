@@ -194,4 +194,4 @@ static void tap(int x, int y)
 }
 
 // 已并入 C59（car_junction.c 的配色 1–3），不再单独给人选：DIAL_HIDDEN，代码先留着
-const dial_t dial_car_split = {"split", create, update, NULL, tap, DIAL_HIDDEN, &s_pal, 3};
+const dial_t dial_car_split = {"split", create, update, NULL, tap, DIAL_HIDDEN, &s_pal, 3, .own_stale = true};

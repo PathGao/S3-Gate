@@ -26,6 +26,7 @@ typedef struct {
     // 摩托：MotoNav 手机导航
     bool phone_connected;
     int64_t phone_msg_ms;    // 最近收到手机任何消息（含心跳）的时间；导航中 6 秒没消息显示「数据中断」
+    int64_t nav_alive_ms;    // 最近一次 #SA 导航心跳（S3 App 在高德还在出导航时每 2 秒发）；0 = 这段导航还没收到过，不按它判断
     bool nav_active;
     char nav_dir;            // L/R/U/S/A 原样；SL 记 'l'，SR 记 'r'
     int nav_dist_m;
@@ -341,3 +342,16 @@ void ride_map_bytes(size_t *raster, size_t *fc, size_t *fc_old, size_t *route);
 // 收 'M' 的缓冲用 PSRAM
 void *ride_map_alloc(size_t n);
 void ride_map_free(void *p);
+
+// 导航数据过期（表盘「数据中断」、devlink 自动标记共用）：
+//   1. 导航中 6 秒没收到手机的任何消息：App 或蓝牙整条通路断了。
+//   2. App 在发 #SA 导航心跳，但 6 秒没来新的：App 还活着（车速、心跳照发），高德不出导航了。
+//      方向距离消息不能拿来判断：1 公里以上距离按 100 米取整、内容不变不发，长直路上十几秒才来一条。
+//      到达页、巡航时 App 不发心跳，不按第 2 条判断。
+#define NAV_STALE_MS 6000
+static inline bool ride_nav_stale(const ride_state_t *s, int64_t now)
+{
+    if (!s->phone_connected || !s->nav_active) return false;
+    if (now - s->phone_msg_ms > NAV_STALE_MS) return true;
+    return s->nav_alive_ms > 0 && s->nav_dir != 'A' && !s->cruise && now - s->nav_alive_ms > NAV_STALE_MS;
+}

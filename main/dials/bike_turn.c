@@ -302,4 +302,4 @@ static void tap(int x, int y)
     update(&s_last);
 }
 
-const dial_t dial_bike_turn = {"turn", create, update, NULL, tap, DIAL_MAIN, &s_pal, 2};
+const dial_t dial_bike_turn = {"turn", create, update, NULL, tap, DIAL_MAIN, &s_pal, 2, .own_stale = true};

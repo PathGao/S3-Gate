@@ -28,6 +28,8 @@ typedef struct {
     // *pal 变了就存 NVS 并回报 G,P；手机 #SP 改配色时框架写 *pal 并重建当前表盘。表盘只在 create/tap 里读写它。
     int *pal;
     uint8_t pal_n;
+    // 表盘自己画「数据中断」提示（位置、字体自己定）。没设的表盘由框架统一盖一层红圈提示（app.c）
+    bool own_stale;
 } dial_t;
 
 typedef struct {

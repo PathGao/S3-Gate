@@ -277,8 +277,7 @@ int uk_speed(const ride_state_t *s);           // 四舍五入的整数 km/h
 
 // 现在的时间（esp_timer 毫秒）。app.c 每次刷新前写，预览脚本直接设。
 extern int64_t uk_now_ms;
-#define UK_STALE_MS 6000
-// 导航中 6 秒没收到手机任何消息：显示「数据中断」（MotoNav 协议 5.2）
+// 显示「数据中断」：判断在 main/ride_state.h ride_nav_stale（手机 6 秒没消息，或 #SA 导航心跳 6 秒没来）
 bool uk_nav_stale(const ride_state_t *s);
 // 表盘要按时间动（逐字打出、闪烁）时设成截止时间，在那之前框架每 100ms 调一次 update
 extern int64_t uk_anim_until;

@@ -264,4 +264,20 @@ class NavBridgeTest {
         emit(t + 5000, b.on(NavEvent.Ended(t + 5000)))
         save("nav_demo.log")
     }
+
+    /** #SA 导航心跳：高德 4 秒内回调过才发，每 2 秒一条；停车时只有定位回调也照发；高德不回调了就停 */
+    @Test fun navAlive() {
+        val b = bridge()
+        fun alive(o: List<NavOut>) = "#SA" in texts(o)
+        assertTrue(alive(b.on(info(0, 9, 1500))))                     // 导航第一条信息就发
+        assertFalse(alive(b.tick(500)))
+        assertTrue(alive(b.tick(2000)))
+        b.on(NavEvent.Loc(3000, LatLon(30.25, 120.16), 0f, 0f))       // 停着：方向距离不变不发，定位还在回调
+        assertFalse(alive(b.tick(3500)))
+        assertTrue(alive(b.tick(4000)))
+        assertTrue(alive(b.tick(6000)))
+        assertFalse(alive(b.tick(7100)))                              // 高德 4.1 秒没回调：停发，仪表 6 秒后显示「数据中断」
+        assertFalse(alive(b.tick(9000)))
+        assertTrue(alive(b.on(info(9500, 9, 1400))))                  // 又回调了：马上恢复
+    }
 }

@@ -57,7 +57,6 @@ static const char *TAG = "devlink";
 #define BOOT_KEY GPIO_NUM_0
 #define AUD_RATE 8000
 #define AUD_MAX (30 * AUD_RATE)   // 30 秒 μ-law，240 KB PSRAM，录的时候才申请
-#define NAV_STALE_MS 6000   // 同 main/dials/uk.h 的 UK_STALE_MS：导航中这么久没收到手机消息，表盘显示「数据中断」
 #define CMD_Q 4
 #define CMD_MAX 512
 
@@ -956,7 +955,7 @@ static void devlink_task(void *arg)
                 .heap_min = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                 .phone = s_rs.phone_connected,
                 .moving = moving_now(now),
-                .nav_stale = s_rs.phone_connected && s_rs.nav_active && now - s_rs.phone_msg_ms > NAV_STALE_MS,
+                .nav_stale = ride_nav_stale(&s_rs, now),   // 和表盘「数据中断」同一个判断（main/ride_state.h）
             };
             err_prev = e;
             const char *why = dl_auto_step(&au, &acfg, &in);

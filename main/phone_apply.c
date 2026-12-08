@@ -19,6 +19,7 @@ void phone_nav_reset(ride_state_t *s)
     s->cams.n = 0;
     s->cruise = false;
     s->wp_ms = 0;
+    s->nav_alive_ms = 0;
 }
 
 void phone_apply(ride_state_t *s, const mn_msg_t *m, int64_t now)

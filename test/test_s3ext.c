@@ -7,6 +7,7 @@
 #include "s3ext.h"
 #include "climb_view.h"
 #include "motonav.h"
+#include "phone_apply.h"
 
 static s3_msg_t parse(const char *s)
 {
@@ -709,6 +710,40 @@ static void test_cfg(void)
 }
 
 // B5：#SN 通知、日夜合成
+static void test_nav_alive(void)
+{
+    assert(parse("#SA").kind == S3_NAV_ALIVE);
+    assert(parse(" #SA ").kind == S3_NAV_ALIVE);
+    assert(parse("#SA,1").kind == S3_NONE);
+    assert(s3ext_is_ext((const uint8_t *)"#SA", 3));
+
+    ride_state_t s = {0};
+    s.phone_connected = true;
+    s3ext_apply(&s, &(s3_msg_t){.kind = S3_NAV_ALIVE}, 1000);
+    assert(s.nav_alive_ms == 0);                 // 导航开始前来的不算
+    s.nav_active = true;
+    s.nav_dir = 'R';
+    s.phone_msg_ms = 1000;
+    assert(!ride_nav_stale(&s, 5000));           // 还没收到过心跳：只按 6 秒没消息判断
+    assert(ride_nav_stale(&s, 7001));
+    s3ext_apply(&s, &(s3_msg_t){.kind = S3_NAV_ALIVE}, 2000);
+    assert(s.nav_alive_ms == 2000);
+    s.phone_msg_ms = 9000;                       // App 还在发车速、心跳
+    assert(!ride_nav_stale(&s, 8000));
+    assert(ride_nav_stale(&s, 8001));            // 高德 6 秒没出导航：数据中断
+    s.nav_dir = 'A';
+    assert(!ride_nav_stale(&s, 8001));           // 到达页不发心跳，不算
+    s.nav_dir = 'R';
+    s.cruise = true;
+    assert(!ride_nav_stale(&s, 8001));           // 巡航同理
+    s.cruise = false;
+    s.phone_connected = false;
+    assert(!ride_nav_stale(&s, 8001));           // 断开有自己的提示
+    s.phone_connected = true;
+    phone_nav_reset(&s);
+    assert(s.nav_alive_ms == 0);                 // 导航结束（C、断开）清掉，下一段导航重新等心跳
+}
+
 static void test_note_night(void)
 {
     s3_msg_t m = parse("#SN,7,1,0");
@@ -797,6 +832,7 @@ int main(void)
     test_pal();
     test_batt();
     test_note_night();
+    test_nav_alive();
     test_vectors();
     puts("test_s3ext ok");
     return 0;

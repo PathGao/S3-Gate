@@ -333,4 +333,4 @@ static void update(const ride_state_t *s)
     uk_alert_set(s_alert, nav && uk_nav_stale(s) ? "数据中断" : NULL);
 }
 
-const dial_t dial_bike_cards = {"cards", create, update, NULL, NULL, DIAL_MAIN};
+const dial_t dial_bike_cards = {"cards", create, update, NULL, NULL, DIAL_MAIN, .own_stale = true};

@@ -104,6 +104,9 @@ class NavBridge(
     private var road: String? = null
     private var bottom: String? = null
     private var bottomAt = -1_000_000L
+    // #SA 导航心跳：高德最近一次回调（导航信息或定位）的时间、上次发心跳的时间
+    private var engineAt = 0L
+    private var aliveAt = -1_000_000L
 
     fun on(e: NavEvent): List<NavOut> {
         val out = mutableListOf<NavOut>()
@@ -118,6 +121,7 @@ class NavBridge(
             }
             is NavEvent.Info -> info(e, out)
             is NavEvent.Loc -> {
+                engineAt = e.t
                 lastLoc?.let { p -> if (e.t > p.t) travelled += haversineM(p.pos.lat, p.pos.lon, e.pos.lat, e.pos.lon) }
                 lastLoc = e
                 speed = e.speedMps
@@ -171,6 +175,7 @@ class NavBridge(
         if (cruising) return mutableListOf<NavOut>().also { limit(it, t); expireFacs(it, t) }
         if (!active || arrived) return emptyList()
         val out = mutableListOf<NavOut>()
+        alive(out, t)
         if (speed > 0.5f && t - realAt in 1..1199) {
             val d = (realDist - speed * (t - realAt) / 1000f).roundToInt().coerceAtLeast(0)
             emitNav(out, d)
@@ -211,6 +216,7 @@ class NavBridge(
         lastLight = null; cams = emptyList(); trackCam = null; lastLimit = null; lastCams = null; lastLanes = null
         jams = emptyList(); lastJams = null; fasterAt = 0; rerouting = false; gpsWeak = null; road = null; bottom = null
         facs.clear(); cruising = false; camsAt = 0
+        engineAt = 0L; aliveAt = -1_000_000L
         bottomAt = -1_000_000L; lightsAlong = emptyList(); lastLoc = null; speed = 0f
         view = NavView()
     }
@@ -222,9 +228,11 @@ class NavBridge(
         dir = d; angle = a
         ring = Maneuver.ring(e.icon)
         realDist = e.stepRemainM.coerceAtLeast(0); realAt = e.t
+        engineAt = e.t
         remain = e.pathRemainM
         if (routeLen < remain) routeLen = remain
         emitNav(out, realDist)
+        alive(out, e.t)
         // #e
         val eta = etaOf(e.t, e.pathRemainS)
         val trip = MotoNav.trip(e.pathRemainM, eta, e.lights)
@@ -239,6 +247,16 @@ class NavBridge(
         light(out, e.t)
         view = view.copy(active = true, dir = d, distM = realDist, road = r, remainM = e.pathRemainM, remainS = e.pathRemainS,
             lights = e.lights, etaHhmm = eta, arrived = false)
+    }
+
+    /**
+     * #SA 导航心跳（S3 扩展）：高德 [ENGINE_FRESH_MS] 内还回调过（导航信息或定位），就每 [ALIVE_EVERY_MS] 发一条。
+     * 方向距离消息内容不变不发（1 公里以上按 100 米取整），仪表没法靠它判断高德还在不在；
+     * 高德不回调了心跳就停，仪表 6 秒没收到就显示「数据中断」。原版固件不认 #SA，当不认识的消息丢掉。
+     */
+    private fun alive(out: MutableList<NavOut>, t: Long) {
+        if (t - engineAt > ENGINE_FRESH_MS || t - aliveAt < ALIVE_EVERY_MS) return
+        out += NavOut.Text(MotoNav.NAV_ALIVE); aliveAt = t
     }
 
     private fun emitNav(out: MutableList<NavOut>, distM: Int) {
@@ -338,6 +356,8 @@ class NavBridge(
         const val CAM_TRACK_MS = 90_000L
         const val FASTER_MS = 30_000L
         const val JAMS_EVERY_MS = 60_000L
+        const val ALIVE_EVERY_MS = 2_000L
+        const val ENGINE_FRESH_MS = 4_000L
         /** 安全提示多久没再报就去掉 */
         const val FAC_KEEP_MS = 20_000L
 

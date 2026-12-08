@@ -148,6 +148,8 @@ object MotoNav {
     fun ring(ring: Ring, exitDeg: Int? = null) =
         if (exitDeg == null) "#SC,${ring.code}" else "#SC,${ring.code},${exitDeg.coerceIn(-180, 180)}"
     const val RING_OFF = "#SC,0"
+    /** 导航心跳（S3 扩展，协议 2.x「#SA」）：高德还在出导航 */
+    const val NAV_ALIVE = "#SA"
 
     // ---- S3 扩展：通知（设计文档 6.3） ----
 

@@ -374,4 +374,4 @@ static void update(const ride_state_t *s)
     uk_text(s_badge_dist, "%s", distance);
 }
 
-const dial_t dial_moto_radar = {"radar", create, update, NULL, NULL, DIAL_MAIN};
+const dial_t dial_moto_radar = {"radar", create, update, NULL, NULL, DIAL_MAIN, .own_stale = true};

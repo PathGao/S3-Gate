@@ -40,6 +40,8 @@ static int64_t s_side_ms;        // 进入侧页的时间
 static lv_indev_t *s_pointer;
 static int64_t s_activity_ms;
 static lv_obj_t *s_low_batt;
+static lv_obj_t *s_stale_ui;     // 框架统一的「数据中断」红圈，盖在没有自己提示的表盘上
+static bool s_stale_shown;
 static int s_prev_batt = -1;
 static int64_t s_low_batt_until;
 static int s_told_mode = -1, s_told_dial = -1;   // 最近回报给手机的模式、表盘（G,M / G,D）
@@ -457,12 +459,25 @@ static void tick(lv_timer_t *t)
     autobri_tick(&s);   // 自动亮度（G2）：日夜两档、手机 #b；熄屏前暗屏在 screen_tick 里照旧
     screen_tick(&s);
     battery_tick(&s);
+    // 「数据中断」：表盘自己画提示的（own_stale）交给表盘，其余的框架盖一层，以后新加的表盘也自动有
+    bool stale = uk_nav_stale(&s);
+    bool show = s_layer == LAYER_DIAL && stale && !s_cur->own_stale;
+    if (show != s_stale_shown) {
+        uk_alert_set(s_stale_ui, show ? "数据中断" : NULL);
+        s_stale_shown = show;
+    }
+    static bool logged;
+    if (stale != logged) {
+        logged = stale;
+        if (stale) ESP_LOGW(TAG, "数据中断：手机 %lld ms 没消息，导航心跳 %lld ms 没来（-1 = 没收到过）",
+                            (long long)(uk_now_ms - s.phone_msg_ms), s.nav_alive_ms ? (long long)(uk_now_ms - s.nav_alive_ms) : -1LL);
+        else ESP_LOGI(TAG, "数据中断解除");
+    }
     if (s_layer != LAYER_DIAL) return;
     // 经停点、到达特效（G13）：像素风导航自己有到达页，不放
     fx_tick(&s, s_box, strcmp(s_cur->name, "pixel") == 0);
 
     // 「数据中断」是按时间变的，seq 不变也要重画一次
-    bool stale = uk_nav_stale(&s);
     bool anim = uk_now_ms < uk_anim_until;
     if (!s_force && !anim && s.seq == s_seq && stale == s_stale) return;
     s_force = false;
@@ -876,6 +891,8 @@ void app_init(void)
     load_pals();
 
     thumb_set_reclaim(ride_map_trim);
+    s_stale_ui = uk_alert(scr, &font_cnb_24, 96);   // 建在弹出层之前：来电、配对盖在它上面
+    uk_alert_set(s_stale_ui, NULL);
     s_pop = popup_create(scr);
     s_low_batt = uk_label(lv_layer_top(), &font_cn_24, 0xFF4040, LV_ALIGN_TOP_MID, 0, 32);
     lv_obj_add_flag(s_low_batt, LV_OBJ_FLAG_HIDDEN);

@@ -1148,7 +1148,7 @@ int64_t uk_now_ms;
 
 bool uk_nav_stale(const ride_state_t *s)
 {
-    return s->phone_connected && s->nav_active && uk_now_ms - s->phone_msg_ms > UK_STALE_MS;
+    return ride_nav_stale(s, uk_now_ms);
 }
 
 // ================= 底图和遮盖弧 =================
