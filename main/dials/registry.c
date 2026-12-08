@@ -16,6 +16,7 @@ extern const dial_t dial_moto_map;
 extern const dial_t dial_moto_darkmap;
 extern const dial_t dial_moto_lightmap;
 extern const dial_t dial_moto_gps;
+extern const dial_t dial_moto_ringmap;
 static const dial_t *const moto[] = {
     &dial_moto_pixel,
     &dial_moto_weather,
@@ -32,6 +33,7 @@ static const dial_t *const moto[] = {
     &dial_moto_lightmap,
     &dial_moto_gps,
     &dial_moto_music,
+    &dial_moto_ringmap,   // 加在表尾：已存的表盘列表按注册序号记，中间插会错位
 };
 
 extern const dial_t dial_bike_grid, dial_bike_cards, dial_bike_turn, dial_bike_trip;

@@ -1229,6 +1229,18 @@
    "side": false,
    "palettes": 1,
    "fw_index": 8
+  },
+  {
+   "code": "M16",
+   "name": "moto_ringmap",
+   "mode": 0,
+   "series": "M",
+   "group": "地图导航",
+   "order": 16,
+   "desc": "环圈地图导航",
+   "side": false,
+   "palettes": 1,
+   "fw_index": 15
   }
  ]
 }
