@@ -57,6 +57,13 @@ CREATE INDEX IF NOT EXISTS marks_dev_mark ON marks(dev, mark_id);
 -- AUDIO、CORE 分块先落库，*_END 到了再拼，bridge 中途重启不丢
 CREATE TABLE IF NOT EXISTS audio_chunks(dev TEXT, mark_id INTEGER, off INTEGER, data BLOB,
   PRIMARY KEY(dev, mark_id, off));
+CREATE TABLE IF NOT EXISTS snap_chunks(dev TEXT, snap_id INTEGER, off INTEGER, data BLOB,
+  PRIMARY KEY(dev, snap_id, off));
+-- 截屏：自动标记时和 snap 命令各一张。snap_id 和标记编号共用计数器（自动标记的截图 snap_id = 标记编号）
+CREATE TABLE IF NOT EXISTS snaps(
+  id INTEGER PRIMARY KEY, dev TEXT, snap_id INTEGER, rx_ts REAL, boot INTEGER,
+  bytes INTEGER, missing INTEGER, w INTEGER, h INTEGER, path TEXT
+);
 CREATE TABLE IF NOT EXISTS core_chunks(dev TEXT, off INTEGER, data BLOB, PRIMARY KEY(dev, off));
 CREATE TABLE IF NOT EXISTS coredumps(
   id INTEGER PRIMARY KEY, dev TEXT, rx_ts REAL, bytes INTEGER, missing INTEGER,

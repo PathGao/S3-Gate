@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ble.h"
+#include "disp.h"
 #include "dl_auto.h"
 #include "dl_cfgcheck.h"
 #include "dl_cmd.h"
@@ -22,6 +23,7 @@
 #include "dl_ota_key.h"   // 构建时生成在 build 目录（CMakeLists.txt），不进 git
 #include "dl_ring.h"
 #include "dl_sig.h"
+#include "dl_snap.h"
 #include "dl_ulaw.h"
 #include "dl_valid.h"
 #include "driver/gpio.h"
@@ -55,6 +57,7 @@ static const char *TAG = "devlink";
 #define BOOT_KEY GPIO_NUM_0
 #define AUD_RATE 8000
 #define AUD_MAX (30 * AUD_RATE)   // 30 秒 μ-law，240 KB PSRAM，录的时候才申请
+#define NAV_STALE_MS 6000   // 同 main/dials/uk.h 的 UK_STALE_MS：导航中这么久没收到手机消息，表盘显示「数据中断」
 #define CMD_Q 4
 #define CMD_MAX 512
 
@@ -368,6 +371,46 @@ static void rec_stop(void)
     s_aud_st = AUD_UP;
 }
 
+// ======================= 截屏 =======================
+// 自动标记（开机那种除外）和 snap 命令各截一张：读已经交给推送任务的那块帧缓冲（disp_snap，不等 LVGL），
+// 缩一半、行程编码（dl_snap.h）进 PSRAM，和语音一样低优先级分块上传。一次只留一张，上一张没传完就不截
+static uint8_t *s_snap;         // PSRAM，DL_SNAP_CAP 字节，截的时候才申请，传完释放
+static uint32_t s_snap_len, s_snap_id, s_snap_off;
+static int s_snap_w;
+
+static void snap_fn(const uint16_t *fb, int w, void *ctx)
+{
+    s_snap_w = w;
+    s_snap_len = (uint32_t)dl_snap_pack(fb, w, s_snap, DL_SNAP_CAP(w));
+}
+
+static void take_snap(uint32_t id, const char *why)
+{
+    if (s_snap) {
+        ESP_LOGW(TAG, "上一张截图还没传完，#%lu 不截", (unsigned long)id);
+        return;
+    }
+    s_snap = heap_caps_malloc(DL_SNAP_CAP(466), MALLOC_CAP_SPIRAM);   // 466 = 屏宽（disp.c 的 W）
+    if (!s_snap) {
+        ESP_LOGW(TAG, "截图缓冲申请不到，#%lu 不截", (unsigned long)id);
+        return;
+    }
+    int64_t t0 = esp_timer_get_time();
+    s_snap_len = 0;
+    if (!disp_snap(snap_fn, NULL) || !s_snap_len) {
+        free(s_snap);
+        s_snap = NULL;
+        ESP_LOGW(TAG, "#%lu 截图失败（还没画过或缓冲不够）", (unsigned long)id);
+        return;
+    }
+    s_snap_id = id;
+    s_snap_off = 0;
+    dl_event("{\"ev\":\"snap\",\"id\":%lu,\"bytes\":%lu,\"why\":\"%s\"}", (unsigned long)id,
+             (unsigned long)s_snap_len, why);
+    ESP_LOGI(TAG, "截图 #%lu：%lu 字节，%lld ms", (unsigned long)id, (unsigned long)s_snap_len,
+             (long long)(esp_timer_get_time() - t0) / 1000);
+}
+
 // ======================= 崩溃转储 =======================
 enum { CD_NONE, CD_UP, CD_SENT };
 static int s_cd_st;
@@ -577,6 +620,15 @@ static void run_cmd(const cmd_item_t *it)
         do_mark(NULL);
         ack(c.opname);
         break;
+    case DL_CMD_SNAP:
+        if (s_snap) {
+            reject(c.opname, "busy");
+            break;
+        }
+        take_snap(mark_new(), "cmd");   // 编号和标记共用一个计数器，Mac 端按编号存，不会撞
+        if (s_snap) ack(c.opname);
+        else reject(c.opname, "snap");
+        break;
     case DL_CMD_LOGS:
         esp_log_level_set(c.tag[0] ? c.tag : "*", (esp_log_level_t)c.level);
         ESP_LOGI(TAG, "日志级别 %s = %d", c.tag[0] ? c.tag : "*", c.level);
@@ -744,6 +796,28 @@ static int send_audio(size_t cap, int64_t now)
     return 1;
 }
 
+static int send_snap(size_t cap, int64_t now)
+{
+    if (!s_snap || cap <= 8) return 0;
+    if (s_snap_off < s_snap_len) {
+        size_t n = cap - 8;
+        if (n > s_snap_len - s_snap_off) n = s_snap_len - s_snap_off;
+        put32((uint8_t *)s_pay, s_snap_id);
+        put32((uint8_t *)s_pay + 4, s_snap_off);
+        memcpy(s_pay + 8, s_snap + s_snap_off, n);
+        if (!send(DL_T_SNAP, s_pay, 8 + n, true, now)) return -1;
+        s_snap_off += (uint32_t)n;
+        return 1;
+    }
+    int h = s_snap_w / 2;
+    int n = snprintf(s_pay, cap, "{\"id\":%lu,\"bytes\":%lu,\"w\":%d,\"h\":%d,\"fmt\":\"rle565\"}",
+                     (unsigned long)s_snap_id, (unsigned long)s_snap_len, h, h);
+    if (n <= 0 || (size_t)n >= cap || !send(DL_T_SNAP_END, s_pay, (size_t)n, true, now)) return -1;
+    free(s_snap);
+    s_snap = NULL;
+    return 1;
+}
+
 static int send_core(size_t cap, int64_t now)
 {
     if (s_cd_st != CD_UP || cap <= 4) return 0;
@@ -768,7 +842,7 @@ static int send_core(size_t cap, int64_t now)
     return 1;
 }
 
-// 一轮最多发几帧：高优先级（事件 > 指标 > 日志）先，没有了才轮到语音、转储
+// 一轮最多发几帧：高优先级（事件 > 指标 > 日志）先，没有了才轮到语音、截图、转储
 static void pump(int64_t now)
 {
     int mtu = ble_phone_mtu();
@@ -780,6 +854,7 @@ static void pump(int64_t now)
         if (r == 0) r = send_ring(&s_met, &s_met_cur, DL_T_METRIC, cap, now);
         if (r == 0) r = send_log(cap, now);
         if (r == 0) r = send_audio(cap, now);
+        if (r == 0) r = send_snap(cap, now);
         if (r == 0) r = send_core(cap, now);
         if (r <= 0) return;
     }
@@ -814,6 +889,9 @@ static void metric(int64_t now)
     if (s_rs.speed_src != SPD_NONE) n += snprintf(b + n, sizeof b - n, ",\"spd\":%.1f", (double)s_rs.speed_kmh);
     if (s_rs.ui_mode >= 0 && s_rs.ui_mode < 3) n += snprintf(b + n, sizeof b - n, ",\"mode\":\"%s\"", MODE[s_rs.ui_mode]);
     n += snprintf(b + n, sizeof b - n, ",\"phone\":%d", s_rs.phone_connected ? 1 : 0);
+    int lv_ms, push_ms;   // 这 5 秒里画屏任务一圈、送屏一帧最长几毫秒（卡顿）
+    disp_take_frame_max(&lv_ms, &push_ms);
+    n += snprintf(b + n, sizeof b - n, ",\"lv_max\":%d,\"push_max\":%d", lv_ms, push_ms);
     int rssi;
     if (ble_phone_rssi(&rssi)) n += snprintf(b + n, sizeof b - n, ",\"rssi\":%d", rssi);
     n += snprintf(b + n, sizeof b - n, ",\"fw\":\"%.16s\"}", esp_app_get_elf_sha256_str());
@@ -864,6 +942,7 @@ static void devlink_task(void *arg)
                 s_cd_off = 0;
             }
             if (s_aud_st == AUD_UP) s_aud_off = 0;
+            s_snap_off = 0;
         }
         was_up = up;
 
@@ -877,10 +956,11 @@ static void devlink_task(void *arg)
                 .heap_min = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                 .phone = s_rs.phone_connected,
                 .moving = moving_now(now),
+                .nav_stale = s_rs.phone_connected && s_rs.nav_active && now - s_rs.phone_msg_ms > NAV_STALE_MS,
             };
             err_prev = e;
             const char *why = dl_auto_step(&au, &acfg, &in);
-            if (why) do_mark(why);
+            if (why) take_snap(do_mark(why), why);
             validity_tick(now);
             const char *busy = busy_now(now);
             dl_otax_tick(now, busy, ble_phone_mtu() > 0);

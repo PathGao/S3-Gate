@@ -36,12 +36,14 @@
 | type | 名字 | payload |
 |---|---|---|
 | 1 | LOG | UTF-8 文本。第一行 `#L <first_seq> <lost>`，后面每行 `<ms>\t<日志行>`。ms 是开机毫秒，`lost` 是缓冲覆盖掉没发出去的条数 |
-| 2 | METRIC | JSON，每 5 秒一条：`{"t":ms,"up":s,"heap":B,"heap_min":B,"psram":B,"cpu":%,"spd":kmh,"mode":"moto","phone":1,"rssi":-60,"fw":"<elf sha 前 16 位>"}`。拿不到的键不写 |
+| 2 | METRIC | JSON，每 5 秒一条：`{"t":ms,"up":s,"heap":B,"heap_min":B,"psram":B,"cpu":%,"spd":kmh,"mode":"moto","phone":1,"rssi":-60,"lv_max":ms,"push_max":ms,"fw":"<elf sha 前 16 位>"}`。拿不到的键不写。`lv_max`：这 5 秒里画屏任务一圈（等 `disp_lock` + `lv_timer_handler`）最长几毫秒；`push_max`：送屏一帧最长几毫秒。两个都是看卡顿用的，正常几十毫秒以内，几百就是用户能感到的卡（2026-12-08） |
 | 3 | EVENT | JSON，见下面的事件表 |
 | 4 | AUDIO | `mark_id u32 LE | off u32 LE | 数据`。8 kHz、单声道、G.711 μ-law，每字节一个样本 |
 | 5 | AUDIO_END | JSON `{"id":N,"bytes":B,"rate":8000,"fmt":"ulaw"}` |
 | 6 | CORE | `off u32 LE | 数据`。数据是 coredump 分区从头开始的 `bytes` 字节原样（`esp_core_dump_image_get` 给的地址和长度）：24 字节头（`data_len`、`version`、`tasks_num`、`tcb_sz`、`mem_segs_num`、`chip_rev`，各 u32 LE；`data_len` 等于总长 `bytes`，`version` 是 0x0102 = ELF + CRC32）+ ELF + 对齐填充 + 末尾 4 字节 CRC32。不是裸 ELF：ELF 从偏移 24 开始，`esp-coredump` 要用 `--core-format raw` 读 |
 | 7 | CORE_END | JSON `{"bytes":B,"fw":"<elf sha 前 16 位>"}` |
+| 8 | SNAP | `id u32 LE | off u32 LE | 数据`。截屏：最近交给送屏的那块帧缓冲（没转角度），每 2×2 取平均缩成 233×233，再行程编码：每段 3 字节 `n u8（1–255）| 像素 RGB565 u16 LE`（`components/devlink/dl_snap.h`）。不经过 LVGL，画屏任务卡死也截得到 |
+| 9 | SNAP_END | JSON `{"id":N,"bytes":B,"w":233,"h":233,"fmt":"rle565"}` |
 
 EVENT：
 
@@ -52,19 +54,20 @@ EVENT：
 | `valid` | OTA 后第一次开机时带 `sid`；`phone_ms`、`ack_ms`、`wifi_ms`：手机连回来、收到 `e2e_ack`、连上热点时的开机毫秒（-1 = 不要求或没等过；没有 `sid` 时不带 `wifi_ms`） | 新固件自检通过、确认写成功以后 |
 | `e2e` | `sid`（这次 OTA 的会话号，没有就是 0）；`pre`：1 = 切换前问 Mac 在不在 | 新固件待验证、手机连着、还没收到 `e2e_ack` 时，每 10 秒一条；新固件下好待切换、手机连着时也每 10 秒一条，带 `pre`（第 4 节） |
 | `ack` / `reject` | `op`；`reject` 带 `reason`；`op` 是 `ota` 的 `reject` 带 `sid` | 每条命令回一个 |
-| `auto_mark` | `id`、`t`、`why`（`panic`、`int_wdt`、`task_wdt`、`wdt`、`log_errors`、`heap_low`、`phone_drop_moving`） | 自动标记 |
+| `auto_mark` | `id`、`t`、`why`（`panic`、`int_wdt`、`task_wdt`、`wdt`、`log_errors`、`heap_low`、`phone_drop_moving`、`nav_stale_moving`） | 自动标记。`nav_stale_moving`：导航中、手机连着，但超过 6 秒没收到手机任何消息（表盘上的「数据中断」），而且最近 10 秒内车在动；一段中断只报一次 |
 | `mark` | `id`、`t` | 人打的标记 |
 | `voice` | `id`、`bytes`、`ms` | 录音结束 |
 | `coredump` | `bytes` | 开机发现崩溃转储 |
+| `snap` | `id`、`bytes`、`why`（自动标记的原因，或 `cmd`） | 截了一张屏，随后用 SNAP 帧上传。自动标记（开机那几种除外）都截一张，`id` 就是标记编号；`snap` 命令另取一个编号（和标记共用计数器）。一次只留一张，上一张没传完就不截 |
 
 `applied` 发出后设备马上重启：重启前先把事件环同步发给手机（最多等约 1 秒），连着手机时它会在重启前送出。
 
-限流：devlink 总发送不超过约 4 KB/s（LOG、METRIC、EVENT 优先；AUDIO、CORE 在 App 发着地图块时让路）。发不出（没连手机）时日志留在环形缓冲里，连上以后补发；缓冲覆盖了就在 `#L` 行里报 `lost`。
+限流：devlink 总发送不超过约 4 KB/s（LOG、METRIC、EVENT 优先；AUDIO、SNAP、CORE 在 App 发着地图块时让路）。发不出（没连手机）时日志留在环形缓冲里，连上以后补发；缓冲覆盖了就在 `#L` 行里报 `lost`。
 
 接收端要处理的几种情况：
 
 - 标记打开优先窗口时，LOG 帧会不按 seq 顺序到，按 `#L` 的 first_seq 排序。first_seq 和各 type 的 seq 每次开机都从 0 开始，接收端靠 seq 回到 0 判断重启。
-- 手机重连后，AUDIO 和 CORE 从偏移 0 重发，按 off 去重。
+- 手机重连后，AUDIO、SNAP 和 CORE 从偏移 0 重发，按 off 去重。
 - 单条 EVENT 或 METRIC 比一帧还长时直接跳过。
 
 ## 2. BLE 下行命令（App → 圆屏）
@@ -80,6 +83,7 @@ EVENT：
 | `ota` | `url`（只收 `http://`）、`size`、`sha256`（64 位十六进制）、`sid`（数字或全数字字符串）、`sig`（64 位十六进制，见下） | 先核签名，不对 reject `sig`。再开 WiFi → HTTP 下载到空闲 OTA 分区 → 核对 sha256 → 关 WiFi → 等安静时刻自动切换。失败退避重试，最多 3 次 |
 | `ota_cancel` | 无 | 放弃 |
 | `cd_ack` | 无 | Mac 确认收到崩溃转储，圆屏擦掉 coredump 分区 |
+| `snap` | 无 | 截一张屏上传（不打标记）。上一张还没传完回 reject `busy` |
 | `e2e_ack` | `sid`（数字或全数字字符串） | 新固件自检的端到端确认，也是切换前「Mac 在线」的确认（第 4 节）。只由 bridge 收到 `e2e` 事件时自动回，MCP 的 `send` 不发。既不在自检也不在待切换回 reject `idle`，`sid` 对不上回 reject `sid` |
 
 圆屏对每条命令回一个 EVENT `{"ev":"ack","op":…}` 或 `{"ev":"reject",…}`。
@@ -132,7 +136,9 @@ App 的 MQTT client id 是 `s3g-app-<id>`。没网时把上行帧落盘排队（
 - 短按：打标记（截取前 60 秒日志并立刻上传）。
 - 按住 ≥ 0.6 秒：录音，松开结束，最长 30 秒。录音期间屏幕顶上显示「● 录音 N 秒」。麦克风和音乐频谱共用，录音时频谱让路。语音转写的文字作为用户的口头需求交给 autopilot。
 
-设备自己也会打标记（`auto_mark`）：开机原因是 panic 或看门狗、10 秒内错误日志超过阈值、内部堆最低值低于阈值、骑行中手机断开。
+设备自己也会打标记（`auto_mark`）：开机原因是 panic 或看门狗、10 秒内错误日志超过阈值、内部堆最低值低于阈值、骑行中手机断开、骑行中导航「数据中断」。除了开机那几种，自动标记都顺手截一张屏（SNAP）。
+
+画屏任务（`lvgl_task`）登记在任务看门狗上，5 秒没喂就整机重启（`CONFIG_ESP_TASK_WDT_PANIC`，同时盯两个核的空闲任务）。画屏卡死时屏幕会定在最后一帧，连「数据中断」也画不出；重启后 `boot` 事件 `reset` 是 `task_wdt`，自动标记加崩溃转储告诉我们卡在哪。
 
 ## 6. Mac 端
 

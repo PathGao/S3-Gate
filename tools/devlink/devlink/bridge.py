@@ -60,6 +60,7 @@ _FN_RE = re.compile(r"^#\d+\s+(?:0x[0-9a-fA-F]+\s+in\s+)?([A-Za-z_][\w:.<>~]*)",
 # 结束帧里 bytes 声明的上限，超了整段丢弃（不按声明分配内存）
 VOICE_MAX_BYTES = 30 * 8000 * 5 // 4  # 录音最长 30 秒 × 8000 字节/秒，留 25% 余量
 CORE_MAX_BYTES = 256 * 1024  # coredump 分区大小（partitions.csv）
+SNAP_MAX_BYTES = 233 * 233 * 3  # 截图最坏情况（固件 dl_snap.h DL_SNAP_CAP(466)）
 
 # OTA 会话到了这些状态就不再被晚到的 ota 事件改
 OTA_FINAL = ("valid", "rolled_back")
@@ -234,6 +235,8 @@ class Bridge:
             proto.AUDIO_END: self.on_audio_end,
             proto.CORE: self.on_core,
             proto.CORE_END: self.on_core_end,
+            proto.SNAP: self.on_snap,
+            proto.SNAP_END: self.on_snap_end,
         }[f.type]
         h(dev, f, boot, ts)
 
@@ -277,7 +280,7 @@ class Bridge:
             self.db.execute("UPDATE marks SET t_ms=? WHERE id=?", (j.get("t"), rid))
             emit("MARK", dev=dev, id=j.get("id"), t=j.get("t"))
         elif ev == "auto_mark":
-            emit("AUTO_MARK", dev=dev, why=j.get("why"))
+            emit("AUTO_MARK", dev=dev, id=j.get("id"), why=j.get("why"))
         elif ev == "voice":
             rid = self._mark_row(dev, j.get("id"), boot, ts)
             self.db.execute("UPDATE marks SET voice_bytes=?, voice_ms=? WHERE id=?", (j.get("bytes"), j.get("ms"), rid))
@@ -429,6 +432,42 @@ class Bridge:
         )
         self.db.execute("DELETE FROM audio_chunks WHERE dev=? AND mark_id=?", (dev, mark_id))
         self.pending_jobs.append(("voice", rid))
+
+    # ---------- 截屏 ----------
+    def on_snap(self, dev, f, boot, ts):
+        sid, off, data = proto.parse_snap(f.payload)
+        if off + len(data) > SNAP_MAX_BYTES:
+            log(f"{dev} 截图分块 off={off} 超出上限 {SNAP_MAX_BYTES}，丢弃")
+            return
+        self.db.execute(
+            "INSERT OR REPLACE INTO snap_chunks(dev, snap_id, off, data) VALUES(?,?,?,?)", (dev, sid, off, data)
+        )
+
+    def on_snap_end(self, dev, f, boot, ts):
+        j = proto.json_payload(f)
+        sid, total = j.get("id"), int(j.get("bytes", 0))
+        w, h = int(j.get("w", 0)), int(j.get("h", 0))
+        if not 0 <= total <= SNAP_MAX_BYTES or not (0 < w <= 1024 and 0 < h <= 1024) or j.get("fmt") != "rle565":
+            self.db.execute("DELETE FROM snap_chunks WHERE dev=? AND snap_id=?", (dev, sid))
+            self._oversize(dev, boot, ts, "snap", total, SNAP_MAX_BYTES, id=sid, w=w, h=h, fmt=j.get("fmt"))
+            return
+        rows = self.db.execute(
+            "SELECT off, data FROM snap_chunks WHERE dev=? AND snap_id=? ORDER BY off", (dev, sid)
+        ).fetchall()
+        buf, missing = self._assemble(rows, total, 0)
+        path = self.cfg.home / "snaps" / f"{dev}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(ts))}-s{sid}.png"
+        media.snap_to_png(buf, w, h, path)
+        if missing:
+            self.db.execute(
+                "INSERT INTO gaps(dev, rx_ts, type, kind, expected, got, missing) VALUES(?,?,?,?,?,?,?)",
+                (dev, ts, "SNAP", "snap", total, total - missing, missing),
+            )
+        self.db.execute(
+            "INSERT INTO snaps(dev, snap_id, rx_ts, boot, bytes, missing, w, h, path) VALUES(?,?,?,?,?,?,?,?,?)",
+            (dev, sid, ts, boot, total, missing, w, h, str(path)),
+        )
+        self.db.execute("DELETE FROM snap_chunks WHERE dev=? AND snap_id=?", (dev, sid))
+        emit("SNAP", dev=dev, id=sid, missing=missing, path=str(path))
 
     # ---------- 崩溃转储 ----------
     def on_core(self, dev, f, boot, ts):

@@ -25,7 +25,7 @@ def test_real_readme_selects_devlink_tests():
     want = [ln for ln in readme.splitlines() if ln.startswith("cc -I ")]
     assert cmds == want and len(cmds) >= 21
     dl = [c for c in cmds if c.startswith("cc -I components/devlink ")]
-    names = {"ring", "ota_sm", "frame", "ulaw", "auto", "cmd", "sig", "valid", "evfmt"}
+    names = {"ring", "ota_sm", "frame", "ulaw", "auto", "cmd", "sig", "valid", "evfmt", "snap"}
     assert {n for n in names if any(f"test/test_dl_{n}.c" in c for c in dl)} == names
     # test_dl_cmd 那行用到 README 前一行定义的 $J，变量行要一起带上
     assert any(ln.startswith("J=") for ln in r.stdout.splitlines())

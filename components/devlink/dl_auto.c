@@ -66,11 +66,18 @@ void dl_auto_init(dl_auto_t *a) { memset(a, 0, sizeof *a); }
 const char *dl_auto_step(dl_auto_t *a, const dl_auto_cfg_t *cfg, const dl_auto_in_t *in)
 {
     const char *why = NULL;
+    if (in->moving) a->moving_ms = in->now;
+    bool stale = in->nav_stale && a->moving_ms && in->now - a->moving_ms <= DL_STALE_MOVING_MS;
+    if (!stale) a->stale_on = false;
     // 手机断开那一拍，手机车速已经作废（ble.c 断开时清掉），所以看的是上一拍还在不在动
     if (a->started && a->prev_phone && !in->phone && a->prev_moving &&
         (!a->last_drop_ms || in->now - a->last_drop_ms >= cfg->cooldown_ms)) {
         a->last_drop_ms = in->now;
         why = "phone_drop_moving";
+    } else if (stale && !a->stale_on && (!a->last_stale_ms || in->now - a->last_stale_ms >= cfg->cooldown_ms)) {
+        a->last_stale_ms = in->now;
+        a->stale_on = true;
+        why = "nav_stale_moving";
     } else if (in->err_win > cfg->err_n && (!a->last_err_ms || in->now - a->last_err_ms >= cfg->cooldown_ms)) {
         a->last_err_ms = in->now;
         why = "log_errors";

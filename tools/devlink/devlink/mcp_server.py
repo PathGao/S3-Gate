@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sqlite3
 import sys
 import time
 from datetime import datetime
@@ -267,6 +268,31 @@ def marks(device: str | None = None, limit: int = 10, mark: int | None = None) -
                 s += f"（缺 {r['audio_missing']} 字节）"
             st = r["transcript_status"]
             s += f"：{r['transcript']}" if st == "done" else f" [转写 {st}]"
+        out.append(s)
+    return "\n".join(out)
+
+
+@mcp.tool()
+def snaps(device: str | None = None, limit: int = 10, id: int | None = None) -> str:
+    """截屏（自动标记时和 snap 命令各一张，233×233 PNG，画屏任务卡死也截得到）。给出 PNG 路径，用 Read 看图。
+    id = 截图编号；自动标记的截图编号就是 auto_mark 事件里的 id。"""
+    conn = db()
+    dev = pick_dev(conn, device)
+    q, a = "SELECT * FROM snaps WHERE dev=?", [dev]
+    if id is not None:
+        q += " AND snap_id=?"
+        a.append(id)
+    try:
+        rows = conn.execute(q + " ORDER BY id DESC LIMIT ?", [*a, max(1, min(int(limit), 100))]).fetchall()
+    except sqlite3.OperationalError:
+        return "没有截图（库里还没有 snaps 表：bridge 升级后重启一次）"
+    if not rows:
+        return "没有截图"
+    out = []
+    for r in reversed(rows):
+        s = f"截图 {r['snap_id']} {hms(r['rx_ts'])} {r['w']}×{r['h']} {r['path']}"
+        if r["missing"]:
+            s += f"（缺 {r['missing']}/{r['bytes']} 字节，图不全）"
         out.append(s)
     return "\n".join(out)
 

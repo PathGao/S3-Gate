@@ -59,14 +59,20 @@ typedef struct {
     uint32_t heap_min;       // 内部堆历史最低
     bool phone;              // 手机连着
     bool moving;             // 这一拍车在动
+    bool nav_stale;          // 导航中、手机连着，但手机超过 6 秒没发任何消息（表盘的「数据中断」，uk_nav_stale）
 } dl_auto_in_t;
+// 「数据中断」时车速多半也跟着过期（手机车速 5 秒作废），所以看最近这么久内在不在动
+#define DL_STALE_MOVING_MS 10000
 typedef struct {
-    int64_t last_err_ms, last_drop_ms;
+    int64_t last_err_ms, last_drop_ms, last_stale_ms;
+    int64_t moving_ms;       // 最近一次在动，0 = 开机后没动过
+    bool stale_on;           // 这一段「数据中断」已经报过
     bool heap_done;          // 历史最低只会往下走，一次开机报一次
     bool prev_phone, prev_moving, started;
 } dl_auto_t;
 void dl_auto_init(dl_auto_t *a);
-// 每秒调一次。要打自动标记就返回原因（"log_errors" / "heap_low" / "phone_drop_moving"），否则 NULL。
+// 每秒调一次。要打自动标记就返回原因（"log_errors" / "heap_low" / "phone_drop_moving" / "nav_stale_moving"），否则 NULL。
+// nav_stale_moving：一段「数据中断」只报一次（恢复后再中断才再报），同一原因也受冷却限制。
 // 一拍只报一个原因，没报的下一拍再看。
 const char *dl_auto_step(dl_auto_t *a, const dl_auto_cfg_t *cfg, const dl_auto_in_t *in);
 // 开机原因要不要自动标记：panic、看门狗返回原因字符串（就是 reset 本身），其他 NULL

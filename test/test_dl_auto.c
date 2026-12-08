@@ -134,6 +134,54 @@ static void test_auto_phone_drop(void)
     CHECK(dl_auto_step(&a, &CFG, &in) == NULL);
 }
 
+// 导航中「数据中断」而且最近 10 秒内在动：一段中断只报一次，恢复后再中断（过了冷却）再报
+static void test_auto_nav_stale(void)
+{
+    dl_auto_t a;
+    dl_auto_init(&a);
+    dl_auto_in_t in = {.now = 1000, .heap_min = 1 << 20, .phone = true, .moving = true};
+    CHECK(dl_auto_step(&a, &CFG, &in) == NULL);
+    in.now = 6000;
+    in.moving = false;   // 手机车速跟着过期
+    in.nav_stale = true;
+    const char *w = dl_auto_step(&a, &CFG, &in);
+    CHECK(w && strcmp(w, "nav_stale_moving") == 0);
+    in.now = 7000;
+    CHECK(dl_auto_step(&a, &CFG, &in) == NULL);   // 同一段中断不重复报
+    in.now = 8000;
+    in.nav_stale = false;
+    in.moving = true;
+    CHECK(dl_auto_step(&a, &CFG, &in) == NULL);   // 恢复
+    in.now = 9000;
+    in.nav_stale = true;
+    CHECK(dl_auto_step(&a, &CFG, &in) == NULL);   // 冷却中（离上次 3 秒）
+    in.now = 6000 + 60000;
+    in.moving = true;
+    w = dl_auto_step(&a, &CFG, &in);
+    CHECK(w && strcmp(w, "nav_stale_moving") == 0);   // 一直中断，冷却过了补报一次
+    in.now += 1000;
+    CHECK(dl_auto_step(&a, &CFG, &in) == NULL);
+    // 停着的「数据中断」不报：最近一次在动是 10 秒以前
+    dl_auto_init(&a);
+    in = (dl_auto_in_t){.now = 1000, .heap_min = 1 << 20, .phone = true, .moving = true};
+    dl_auto_step(&a, &CFG, &in);
+    in.moving = false;
+    in.now = 1000 + DL_STALE_MOVING_MS;
+    in.nav_stale = true;
+    CHECK(dl_auto_step(&a, &CFG, &in) != NULL);   // 恰好 10 秒还算
+    dl_auto_init(&a);
+    in = (dl_auto_in_t){.now = 1000, .heap_min = 1 << 20, .phone = true, .moving = true};
+    dl_auto_step(&a, &CFG, &in);
+    in.moving = false;
+    in.now = 1001 + DL_STALE_MOVING_MS;
+    in.nav_stale = true;
+    CHECK(dl_auto_step(&a, &CFG, &in) == NULL);
+    // 开机后从没动过也不报
+    dl_auto_init(&a);
+    in = (dl_auto_in_t){.now = 1000, .heap_min = 1 << 20, .phone = true, .nav_stale = true};
+    CHECK(dl_auto_step(&a, &CFG, &in) == NULL);
+}
+
 static void test_auto_boot(void)
 {
     CHECK(dl_auto_boot("panic") != NULL);
@@ -152,6 +200,7 @@ int main(void)
     RUN(test_errwin);
     RUN(test_auto_errors_heap);
     RUN(test_auto_phone_drop);
+    RUN(test_auto_nav_stale);
     RUN(test_auto_boot);
     return DONE();
 }

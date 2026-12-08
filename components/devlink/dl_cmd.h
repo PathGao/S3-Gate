@@ -15,6 +15,7 @@ typedef enum {
     DL_CMD_OTA_CANCEL,
     DL_CMD_CD_ACK,
     DL_CMD_E2E_ACK,    // Mac 回的端到端确认（新固件自检用，dl_valid.h），带 sid
+    DL_CMD_SNAP,       // 截一张屏上传（不打标记）
 } dl_cmd_op_t;
 
 typedef struct {

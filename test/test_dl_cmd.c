@@ -15,6 +15,8 @@ static void test_simple_ops(void)
     CHECK_EQ(c.op, DL_CMD_MARK);
     CHECK(P("{\"op\":\"reboot\"}", &c) == NULL);
     CHECK_EQ(c.op, DL_CMD_REBOOT);
+    CHECK(P("{\"op\":\"snap\"}", &c) == NULL);
+    CHECK_EQ(c.op, DL_CMD_SNAP);
     CHECK(P("{\"op\":\"ota_cancel\"}", &c) == NULL);
     CHECK_EQ(c.op, DL_CMD_OTA_CANCEL);
     CHECK(P("{\"op\":\"cd_ack\"}", &c) == NULL);

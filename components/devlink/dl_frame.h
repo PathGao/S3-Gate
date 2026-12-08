@@ -7,7 +7,7 @@
 
 #define DL_MAGIC 0x01
 #define DL_HDR 4
-enum { DL_T_LOG = 1, DL_T_METRIC, DL_T_EVENT, DL_T_AUDIO, DL_T_AUDIO_END, DL_T_CORE, DL_T_CORE_END, DL_T_N };
+enum { DL_T_LOG = 1, DL_T_METRIC, DL_T_EVENT, DL_T_AUDIO, DL_T_AUDIO_END, DL_T_CORE, DL_T_CORE_END, DL_T_SNAP, DL_T_SNAP_END, DL_T_N };
 
 // 这个 MTU 下一帧最多带多少字节 payload（ATT 通知头 3 字节、帧头 4 字节）。MTU 太小返回 0
 size_t dl_frame_cap(int mtu);

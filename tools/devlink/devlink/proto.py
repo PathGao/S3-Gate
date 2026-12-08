@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 MAGIC = 0x01
 
-LOG, METRIC, EVENT, AUDIO, AUDIO_END, CORE, CORE_END = 1, 2, 3, 4, 5, 6, 7
+LOG, METRIC, EVENT, AUDIO, AUDIO_END, CORE, CORE_END, SNAP, SNAP_END = 1, 2, 3, 4, 5, 6, 7, 8, 9
 TYPE_NAMES = {
     LOG: "LOG",
     METRIC: "METRIC",
@@ -17,10 +17,12 @@ TYPE_NAMES = {
     AUDIO_END: "AUDIO_END",
     CORE: "CORE",
     CORE_END: "CORE_END",
+    SNAP: "SNAP",
+    SNAP_END: "SNAP_END",
 }
 
 # 第 2 节的下行命令
-DOWN_OPS = {"mark", "logs", "reboot", "wifi", "ota", "ota_cancel", "cd_ack", "e2e_ack"}
+DOWN_OPS = {"mark", "logs", "reboot", "wifi", "ota", "ota_cancel", "cd_ack", "e2e_ack", "snap"}
 # send 工具只放行这些：ota 只能走 push_ota（gate 记录、限速、autopilot 护栏、签名都在那里）；
 # e2e_ack 只由 bridge 收到圆屏的 e2e 请求时自动回（它证明回路通了，让 agent 手发就能替坏固件转正）
 SEND_OPS = DOWN_OPS - {"ota", "e2e_ack"}
@@ -133,6 +135,11 @@ def parse_audio(payload: bytes) -> tuple[int, int, bytes]:
 
 def build_audio(mark_id: int, off: int, data: bytes) -> bytes:
     return struct.pack("<II", mark_id, off) + data
+
+
+def parse_snap(payload: bytes) -> tuple[int, int, bytes]:
+    """SNAP：id u32 LE | off u32 LE | 数据（同 AUDIO）"""
+    return parse_audio(payload)
 
 
 def parse_core(payload: bytes) -> tuple[int, bytes]:

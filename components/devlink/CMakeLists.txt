@@ -4,7 +4,7 @@
 set(priv_inc "${PROJECT_DIR}/main" "${PROJECT_DIR}/main/dials")
 if(CONFIG_DEVLINK)
     set(srcs devlink.c dl_ota.c dl_ui.c dl_ring.c dl_ota_sm.c dl_frame.c dl_logq.c dl_ulaw.c dl_cmd.c dl_auto.c
-             dl_sig.c dl_valid.c dl_evfmt.c font_dl_24.c)
+             dl_sig.c dl_valid.c dl_evfmt.c dl_snap.c font_dl_24.c)
     # ota 命令的签名密钥（32 字节原始二进制）放仓库外，构建时生成 build 目录里的 dl_ota_key.h，不进 git
     if(DEFINED ENV{DEVLINK_OTA_KEY_FILE})
         set(key_file "$ENV{DEVLINK_OTA_KEY_FILE}")

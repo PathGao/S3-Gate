@@ -42,6 +42,7 @@ M=../DivelinkOS/.cache/esp-idf/components/mbedtls/mbedtls   # IDF 自带的 mbed
 cc -I components/devlink -I test -I $J -I $M/include -DMBEDTLS_CONFIG_FILE='"dl_mbedtls_host.h"' test/test_dl_sig.c components/devlink/dl_sig.c components/devlink/dl_cmd.c $J/cJSON.c $M/library/md.c $M/library/sha256.c $M/library/platform_util.c -lm -o /tmp/test_dl_sig && /tmp/test_dl_sig
 cc -I components/devlink test/test_dl_valid.c components/devlink/dl_valid.c -o /tmp/test_dl_valid && /tmp/test_dl_valid
 cc -I components/devlink test/test_dl_evfmt.c components/devlink/dl_evfmt.c -o /tmp/test_dl_evfmt && /tmp/test_dl_evfmt
+cc -I components/devlink test/test_dl_snap.c components/devlink/dl_snap.c -o /tmp/test_dl_snap && /tmp/test_dl_snap
 sh test/test_dl_cfgcheck.sh
 ```
 

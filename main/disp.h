@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 // 屏幕、触摸和 LVGL 的接线。LVGL 在两块整帧缓冲上轮流画（不旋转），
@@ -23,3 +24,10 @@ bool disp_is_on(void);
 
 // 熄屏前的暗屏阶段：亮度先降到 20%（设定比这低就不动），有动作再恢复。亮屏（disp_set_power(true)）时自动取消。
 void disp_set_dim(bool dim);
+
+// 卡顿统计：上次取走以后，LVGL 任务一圈（等 disp_lock + lv_timer_handler）最长几毫秒、送屏一帧最长几毫秒。取走即清零（devlink METRIC 用）
+void disp_take_frame_max(int *lv_ms, int *push_ms);
+
+// 截屏：把最近一帧（W×W RGB565，LVGL 原生字节序，没转角度）交给 fn 读，fn 返回前 LVGL 不会改它。
+// 不拿 disp_lock、不等 LVGL，画屏任务卡死也能用；熄屏时读到的是熄屏前最后一帧。还没画过返回 false
+bool disp_snap(void (*fn)(const uint16_t *fb, int w, void *ctx), void *ctx);

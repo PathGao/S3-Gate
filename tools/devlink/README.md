@@ -45,7 +45,8 @@ dl devlink-bridge >> ~/.s3gate-devlink/bridge.out 2>> ~/.s3gate-devlink/bridge.e
 ```
 DEVLINK CONNECTED broker=… session=1
 DEVLINK MARK dev=AB12 id=3 t=123456
-DEVLINK AUTO_MARK dev=AB12 why=…
+DEVLINK AUTO_MARK dev=AB12 id=5 why=…
+DEVLINK SNAP dev=AB12 id=5 missing=0 path=~/.s3gate-devlink/snaps/AB12-…-s5.png
 DEVLINK VOICE dev=AB12 id=4 ms=4200 status=done text="限速牌显示不对"
 DEVLINK CRASH dev=AB12 cd=5 fw=… status=parsed|no_elf|parse_error|incomplete sig=… top=…
 DEVLINK OTA dev=AB12 st=recv|ready|applied|retry|abort|selftest_err|reject pct=100 reason=… sid=7
@@ -53,7 +54,7 @@ DEVLINK BOOT dev=AB12 reset=panic fw=… ota_state=pending_verify
 DEVLINK VALID dev=AB12 fw=…
 DEVLINK E2E dev=AB12 sid=7
 DEVLINK ROLLBACK dev=AB12 fw=<回到的版本> pushed=<被回滚的版本> sid=7
-DEVLINK OVERSIZE dev=AB12 what=voice|core bytes=<声明的长度> limit=<上限>
+DEVLINK OVERSIZE dev=AB12 what=voice|core|snap bytes=<声明的长度> limit=<上限>
 ```
 
 几条处理规则：
@@ -76,13 +77,13 @@ bridge 用持久会话（固定 client_id，clean_session=false）。Mac 睡着�
 Monitor(
   description="S3-Gate 圆屏事件",
   timeout_ms=1800000,
-  command="tail -n 0 -F ~/.s3gate-devlink/bridge.out ~/.s3gate-devlink/bridge.err | grep --line-buffered -E '^DEVLINK (MARK|AUTO_MARK|VOICE|CRASH|OTA|BOOT|VALID|ROLLBACK|HALT|CYCLE_DONE)|Traceback|出错'"
+  command="tail -n 0 -F ~/.s3gate-devlink/bridge.out ~/.s3gate-devlink/bridge.err | grep --line-buffered -E '^DEVLINK (MARK|AUTO_MARK|SNAP|VOICE|CRASH|OTA|BOOT|VALID|ROLLBACK|HALT|CYCLE_DONE)|Traceback|出错'"
 )
 ```
 
 收到 `MARK`/`VOICE` 后用 MCP 的 `marks`、`logs(mark=N)` 看现场；`CRASH` 后用 `coredumps(id=…)` 看调用栈。
 
-MCP 工具：`status`、`logs`（since/until、mark 前后 N 秒、grep、limit）、`metrics`、`events`、`marks`（含语音转写）、`coredumps`（id、reparse）、`send`（下行命令，等 ack；不发 `ota`，`args` 里的 `op` 和参数 `op` 不一致就不发）、`push_ota`（dry_run 可选，固件只能经它推）。
+MCP 工具：`status`、`logs`（since/until、mark 前后 N 秒、grep、limit）、`metrics`、`events`、`marks`（含语音转写）、`snaps`（截屏 PNG 路径，用 Read 看图）、`coredumps`（id、reparse）、`send`（下行命令，等 ack；不发 `ota`，`args` 里的 `op` 和参数 `op` 不一致就不发）、`push_ota`（dry_run 可选，固件只能经它推）。
 
 ## 4. 推固件
 

@@ -45,7 +45,7 @@ def wait_until(fn, timeout=15, what=""):
 def test_mcp_lists_all_tools(mkenv):
     e = mkenv(start_bridge=False)
     names = asyncio.run(list_tools(str(e["cfg"])))
-    assert set(names) == {"status", "logs", "metrics", "events", "marks", "coredumps", "send", "push_ota"}
+    assert set(names) == {"status", "logs", "metrics", "events", "marks", "snaps", "coredumps", "send", "push_ota"}
 
 
 def test_missing_config_is_clear(tmp_path):

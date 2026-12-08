@@ -73,6 +73,7 @@ static const char *parse(const cJSON *o, dl_cmd_t *c)
     else if (!strcmp(s, "reboot")) c->op = DL_CMD_REBOOT;
     else if (!strcmp(s, "ota_cancel")) c->op = DL_CMD_OTA_CANCEL;
     else if (!strcmp(s, "cd_ack")) c->op = DL_CMD_CD_ACK;
+    else if (!strcmp(s, "snap")) c->op = DL_CMD_SNAP;
     else if (!strcmp(s, "logs")) {
         const cJSON *lv = cJSON_GetObjectItemCaseSensitive(o, "level");
         uint32_t l;

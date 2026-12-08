@@ -57,6 +57,7 @@ static esp_pm_lock_handle_t s_pm_push, s_pm_lvgl;   // 送屏、LVGL 干活时�
 // s_dirty = 上次推送以后 LVGL 改过的范围（画面坐标，几帧合在一起）。推送只送这些行
 static portMUX_TYPE s_buf_lock = portMUX_INITIALIZER_UNLOCKED;
 static const uint16_t *s_pending, *s_reading;
+static const uint16_t *s_snap;    // disp_snap 正在读的那块（和 s_reading 一样，LVGL 要写它得等）
 static lv_area_t s_dirty = {0, 0, W - 1, W - 1};
 static bool s_dirty_any = true;
 static lv_area_t s_frame_dirty;   // LVGL 任务自己用：这一帧到目前为止改过的范围
@@ -64,6 +65,17 @@ static bool s_frame_any;
 // 熄屏时 LVGL 不画（S1）。亮屏时整屏重画，画好的第一帧标 s_fresh，推送任务等到它才开显示，不先露出熄屏前的旧图
 static bool s_need_full;          // LVGL 任务自己用
 static bool s_fresh;              // s_buf_lock 保护
+
+// 卡顿统计（devlink 的 METRIC 每 5 秒取走一次清零）：LVGL 任务一圈（等 disp_lock + lv_timer_handler）最长、送屏一帧最长，微秒
+static atomic_uint s_lv_max_us, s_push_max_us;
+
+static void stat_max(atomic_uint *m, int64_t us)
+{
+    unsigned v = us > UINT32_MAX ? UINT32_MAX : (unsigned)us;
+    unsigned cur = atomic_load(m);
+    while (v > cur && !atomic_compare_exchange_weak(m, &cur, v)) {
+    }
+}
 
 // ---- TE：屏幕每扫完一遍（约 16.7 ms）在消隐期拉高一次 ----
 static volatile int64_t s_te_us, s_te_period;
@@ -368,6 +380,7 @@ static void push_task(void *arg)
             int64_t t0 = esp_timer_get_time();
             push_rows(fb, &r, y1, y2);
             int64_t last_push = esp_timer_get_time() - t0;
+            stat_max(&s_push_max_us, last_push);
 #if CONFIG_PM_ENABLE
             esp_pm_lock_release(s_pm_push);
 #endif
@@ -470,7 +483,7 @@ static void flush_wait_cb(lv_display_t *d)
     const void *want = lv_display_get_buf_active(d)->data;
     for (;;) {
         portENTER_CRITICAL(&s_buf_lock);
-        bool busy = s_reading == want;
+        bool busy = s_reading == want || s_snap == want;
         portEXIT_CRITICAL(&s_buf_lock);
         if (!busy) return;
         xSemaphoreTake(s_buf_free, pdMS_TO_TICKS(50));
@@ -526,6 +539,7 @@ static void lvgl_task(void *arg)
     bool drawing = true;
     for (;;) {
         uint32_t ms = 5;
+        int64_t t0 = esp_timer_get_time();
         if (disp_lock(-1)) {
             bool on = atomic_load(&s_on);
             if (on != drawing) {
@@ -541,6 +555,7 @@ static void lvgl_task(void *arg)
 #endif
             disp_unlock();
         }
+        stat_max(&s_lv_max_us, esp_timer_get_time() - t0);
         if (ms < 5) ms = 5;
         if (ms > 50) ms = 50;
         xSemaphoreTake(s_lvgl_wake, pdMS_TO_TICKS(ms));   // 亮屏时 disp_set_power 叫醒，不用等满
@@ -668,3 +683,25 @@ void disp_set_dim(bool dim)
 }
 
 bool disp_is_on(void) { return atomic_load(&s_on); }
+
+void disp_take_frame_max(int *lv_ms, int *push_ms)
+{
+    *lv_ms = (int)((atomic_exchange(&s_lv_max_us, 0) + 999) / 1000);
+    *push_ms = (int)((atomic_exchange(&s_push_max_us, 0) + 999) / 1000);
+}
+
+// 读的是最近交给推送任务的那块（屏上正显示或马上要显示的画面），不拿 disp_lock、不等 LVGL：
+// 画屏任务卡死时 s_pending 停在最后一帧，照样能读。读的时候标 s_snap，LVGL 要往这块写会在 flush_wait_cb 里等
+bool disp_snap(void (*fn)(const uint16_t *fb, int w, void *ctx), void *ctx)
+{
+    if (!s_buf_free) return false;
+    portENTER_CRITICAL(&s_buf_lock);
+    const uint16_t *fb = s_snap = s_pending;
+    portEXIT_CRITICAL(&s_buf_lock);
+    if (fb) fn(fb, W, ctx);
+    portENTER_CRITICAL(&s_buf_lock);
+    s_snap = NULL;
+    portEXIT_CRITICAL(&s_buf_lock);
+    xSemaphoreGive(s_buf_free);
+    return fb != NULL;
+}

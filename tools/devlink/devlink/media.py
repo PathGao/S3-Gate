@@ -1,4 +1,4 @@
-"""语音：G.711 μ-law 8 kHz → 16 bit PCM 16 kHz WAV，再交给 whisper-cli 转写。
+"""截屏：rle565 → PNG（snap_to_png）。语音：G.711 μ-law 8 kHz → 16 bit PCM 16 kHz WAV，再交给 whisper-cli 转写。
 
 Python 3.13 起没有 audioop，这里自己查表解码；8→16 kHz 用线性插值，whisper 要 16 kHz。
 """
@@ -6,8 +6,10 @@ Python 3.13 起没有 audioop，这里自己查表解码；8→16 kHz 用线性�
 from __future__ import annotations
 
 import shutil
+import struct
 import subprocess
 import wave
+import zlib
 from array import array
 from pathlib import Path
 
@@ -74,3 +76,37 @@ def transcribe(wav: Path, cli: str, model: Path | None, lang: str, timeout: int 
         return f"error:whisper 退出码 {r.returncode} {r.stderr.strip()[-200:]}", ""
     text = " ".join(ln.strip() for ln in r.stdout.splitlines() if ln.strip())
     return "done", text
+
+
+def unpack_rle565(data: bytes, w: int, h: int) -> tuple[list[int], int]:
+    """固件 dl_snap.h 的行程编码：每段 n u8 | 像素 u16 LE。返回 (w*h 个 RGB565, 解出来的像素数)。
+    n=0 的段（缺块补的 0）跳过；多了截掉，少了补黑。"""
+    px: list[int] = []
+    want = w * h
+    for i in range(0, len(data) - 2, 3):
+        n = data[i]
+        if n:
+            px.extend([data[i + 1] | data[i + 2] << 8] * n)
+            if len(px) >= want:
+                break
+    got = min(len(px), want)
+    return (px + [0] * want)[:want], got
+
+
+def snap_to_png(data: bytes, w: int, h: int, out: Path) -> int:
+    """rle565 截图写成 PNG，返回解出来的像素数（不到 w*h 说明有缺块）。"""
+    px, got = unpack_rle565(data, w, h)
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)
+        for v in px[y * w:(y + 1) * w]:
+            r, g, b = v >> 11, (v >> 5) & 63, v & 31
+            raw += bytes(((r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)))
+
+    def chunk(t: bytes, d: bytes) -> bytes:
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
+    return got
