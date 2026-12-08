@@ -116,6 +116,7 @@ App 的 MQTT client id 是 `s3g-app-<id>`。没网时把上行帧落盘排队（
 - `e2e_ack` 不签名。它只能让一个已经验过签（`ota` 命令的 `sig`）、正在自检的固件转正，附近有人伪造它的最坏结果是「本该回滚的没回滚」，不能让圆屏装上别的固件。
 - 端到端确认要求 bridge 在跑。Mac 睡着或 bridge 没跑时，新固件等不到确认会在开机 120 秒时回滚（原因 `no_e2e_ack`），醒来后 bridge 从 broker 补收，认出回滚。新固件可能在推送很久以后的安静时刻才切换，那时 Mac 也要醒着。
 - 写确认失败时不报 `valid`，发 `{"ev":"ota","st":"selftest_err","step":"mark",…}`，下一秒重试，连续 3 次失败就回滚。回滚接口失败返回时发 `step":"rollback"` 的 `selftest_err`，下一秒重试，连续 3 次失败就直接重启（待验证的固件不确认就重启，bootloader 会退回旧固件）。
+- 救命代码只能由人审核后手动推送：OTA 下载和切换、签名验证、自检判定、帧编解码、命令解析（`components/devlink/` 的 `dl_ota*`、`dl_sig*`、`dl_valid*`、`dl_frame*`、`dl_cmd*`、`dl_evfmt*`、`devlink.c`、`Kconfig`），以及 `main/ble.c` 里 devlink 的分流。autopilot 改了这些推不出去（第 6 节）。
 - 自动切换，不要人确认。下载校验完以后等「安静时刻」：导航中离路口 ≥ 500 米、没有弹出层（来电、配对）、3 秒内没碰屏。满足就设启动分区并重启。
 - devlink 发起的重启（OTA、reboot 命令）跳过主页 3 秒倒数，直接进上次的表盘。
 - 固件文件放 VPS 的 HTTP 目录，文件名是 sha256。HTTP 不加密，完整性靠 sha256：sha256 经 MQTT（TLS）和 BLE 送到圆屏，下载完逐字节核对，不对就丢弃。sha256 和地址是不是 Mac 发的，靠 ota 命令的 `sig`（第 2 节）。
@@ -139,5 +140,5 @@ App 的 MQTT client id 是 `s3g-app-<id>`。没网时把上行帧落盘排队（
 - `bridge`：订阅 `s3g/+/up` 和 `s3g/+/app`，写 `~/.s3gate-devlink/devlink.sqlite`；语音转 WAV，有 `whisper-cli` 就转文字挂到标记上；崩溃转储（coredump 分区原始数据，`esp_coredump --core-format raw`）用对应固件的 ELF 解析成调用栈。OTA 事件按 `sid` 对会话，没有 `sid` 才取设备最新的会话。同一 type 先判重复再判重启：seq=0 且内容和上一帧相同是重投，不算新开机。语音声明超过 300000 字节、转储声明超过 256 KB 整段丢弃并记 `_oversize` 事件。标记、崩溃、OTA 状态变化各打一行到标准输出，给 Claude Code 的 Monitor 唤醒用。
 - `mcp`：stdio MCP server，读同一个 SQLite。工具：`status`、`logs`、`metrics`、`events`、`marks`、`coredumps`、`send`（下行命令，不发 `ota`）、`push_ota`（上传固件、登记 ELF、发带 `sig` 的 `ota` 命令，固件只能经它推）。
 - `gate`：主机测试（README「电脑上跑算法测试」代码块里全部 `cc -I ` 命令）+ 固件构建，再核对构建出来的 `sdkconfig.h` 里回滚和 flash 崩溃转储是开着的。
-- `autopilot`：收到崩溃、auto_mark、语音转写、回滚事件就开一轮：在专用 worktree 里用 `claude -p` 诊断、修改、跑测试、构建、commit、`push_ota`。护栏写在代码里：测试或构建不过不推送；每小时最多 4 次 OTA；从上次成功推送到候选 commit 的完整差异不许碰 gate 会执行或读取的路径（测试、构建入口和配置、README、`tools/devlink/`）；没推出去的 commit 存补丁后退回上次成功推送；同一崩溃修完又出现 2 次或新固件被回滚 2 次就熔断，等人处理。每轮记进 `~/.s3gate-devlink/journal.md`。
+- `autopilot`：收到崩溃、auto_mark、语音转写、回滚事件就开一轮：在专用 worktree 里用 `claude -p` 诊断、修改、跑测试、构建、commit、`push_ota`。护栏写在代码里：测试或构建不过不推送；每小时最多 4 次 OTA；从上次成功推送到候选 commit 的完整差异不许碰受保护路径（gate 会执行或读取的：测试、构建入口和配置、README、`tools/devlink/`；第 4 节的救命代码和 `main/ble.c` 里 devlink 的分流）；没推出去的 commit 存补丁后退回上次成功推送；同一崩溃修完又出现 2 次或新固件被回滚 2 次就熔断，等人处理。每轮记进 `~/.s3gate-devlink/journal.md`。
 - 配置：`~/.s3gate-devlink/config.toml`（broker 地址、账号、CA、VPS 的 ssh 主机名和固件目录、HTTP 地址）；OTA 签名密钥 `~/.s3gate-devlink/ota.key`（32 字节，固件构建读同一个文件）。

@@ -19,6 +19,7 @@ V = "tests/test_vps.py::"
 B = "tests/test_bridge.py::"
 H = "tests/test_host_tests.py::"
 C = "tests/test_coredump.py::"
+P = "tests/test_protect.py::"
 
 # (测试, 文件, 原文, 改坏后)
 CASES = [
@@ -75,6 +76,11 @@ CASES = [
      'self.pending_jobs.append(("e2e_ack", 0))'),
     (T + "test_push_ota_end_to_end", D + "bridge.py", 'self.publish_down(dev, {"op": "e2e_ack", "sid": j[1]})', "pass"),
     (T + "test_send_cannot_forge_e2e_ack", D + "mcp_server.py", 'if op == "e2e_ack":', "if False:"),
+    # 救命代码受保护；main/ble.c 只保护 devlink 那几行
+    (A + "test_rescue_code_rejected[components/devlink/dl_ota.c]", D + "ota.py", '"components/devlink/dl_ota*", ', ""),
+    (A + "test_ble_devlink_dispatch_rejected", D + "ota.py", "lines = protected_lines_touched(repo, since, head)", "lines = []"),
+    (P + "test_ble_devlink_lines_touched", D + "ota.py", 'text = ln.split("@@", 2)[-1]', 'text = ""'),
+    (P + "test_lists_agree", "README.md", "`dl_sig*`、", ""),
     (V + "test_setup_scripts_syntax", "vps/setup.sh", "set -euo pipefail\n", "set -euo pipefail\nif then\n"),
     (V + "test_auth_rejects", "vps/mosquitto-s3g.conf", "allow_anonymous false", "allow_anonymous true"),
     (V + "test_acl", "vps/acl", "user app\ntopic write s3g/+/up\ntopic write s3g/+/app\ntopic read s3g/+/down",

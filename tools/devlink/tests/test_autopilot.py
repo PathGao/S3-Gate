@@ -199,6 +199,46 @@ def test_protected_paths_rejected_and_reverted(ap, monkeypatch, path):
     assert "已退回" in journal(e)
 
 
+# 固件里的救命代码（OTA、签名、自检、帧、命令解析、Kconfig）：autopilot 改了推不出去，只能人审核后手动推
+@pytest.mark.parametrize("path", ["components/devlink/dl_ota.c", "components/devlink/dl_valid.h",
+                                  "components/devlink/devlink.c", "components/devlink/Kconfig"])
+def test_rescue_code_rejected(ap, monkeypatch, path):
+    e = ap("A10")
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "protected")
+    monkeypatch.setenv("FAKE_CLAUDE_FILE", path)
+    auto_mark(e)
+    e["ap"].step()
+    c = cycle(e, 1)
+    assert c["status"] == "blocked" and c["ota_sid"] is None
+    assert "受保护的路径" in journal(e) and path in journal(e)
+    assert git(e["wt"], "rev-parse", "HEAD") == c["base_commit"]
+
+
+def test_ble_devlink_dispatch_rejected(ap, monkeypatch):
+    """main/ble.c 只保护 devlink 那几行：改分流的提交推不出去。"""
+    e = ap("A11")
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "protected")
+    monkeypatch.setenv("FAKE_CLAUDE_FILE", "main/ble.c")
+    monkeypatch.setenv("FAKE_CLAUDE_TEXT", '    if (n > 4 && memcmp(p, "#DL,", 4) == 0) return;')
+    auto_mark(e)
+    e["ap"].step()
+    c = cycle(e, 1)
+    assert c["status"] == "blocked" and c["ota_sid"] is None
+    assert "devlink 的分流" in journal(e) and "main/ble.c" in journal(e)
+    assert git(e["wt"], "rev-parse", "HEAD") == c["base_commit"]
+
+
+def test_ble_other_edit_allowed(ap, monkeypatch):
+    """main/ble.c 里和 devlink 无关的改动（蓝牙其他功能的 bug）照常能推。"""
+    e = ap("A12")
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "protected")
+    monkeypatch.setenv("FAKE_CLAUDE_FILE", "main/ble.c")
+    monkeypatch.setenv("FAKE_CLAUDE_TEXT", "static int s_csc_fix;")
+    auto_mark(e)
+    e["ap"].step()
+    assert cycle(e, 1)["ota_sid"] == 1, journal(e)
+
+
 def test_protected_checked_since_last_push(ap, monkeypatch):
     """受保护路径要比「上次成功推送（或启动基线）」到候选 HEAD 的完整差异，不只本轮。"""
     e = ap("A9")

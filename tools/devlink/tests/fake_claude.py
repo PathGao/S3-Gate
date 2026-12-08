@@ -2,7 +2,7 @@
 读 stdin 的 prompt，在 cwd（worktree）里改文件、commit、跑 prompt 里给的 gate 命令、
 按 --mcp-config 起 devlink MCP server 调 push_ota，最后按 --output-format json 打一个结果对象。
 
-模式：fix（改一行，测试过）/ break（写入 BREAK，主机测试不过）/ two（两个 commit）/ noop（不改）/ protected（改 FAKE_CLAUDE_FILE，默认 tools/devlink/x.txt）
+模式：fix（改一行，测试过）/ break（写入 BREAK，主机测试不过）/ two（两个 commit）/ noop（不改）/ protected（往 FAKE_CLAUDE_FILE 末尾加一行 FAKE_CLAUDE_TEXT，默认 tools/devlink/x.txt、x）
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ def main() -> int:
     elif mode == "protected":
         p = wt / os.environ.get("FAKE_CLAUDE_FILE", "tools/devlink/x.txt")
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text((p.read_text() if p.exists() else "") + "x\n")
+        p.write_text((p.read_text() if p.exists() else "") + os.environ.get("FAKE_CLAUDE_TEXT", "x") + "\n")
     else:
         app.write_text(app.read_text() + f"/* fix {n} {os.getpid()} */\n")
     sh("git add -A")

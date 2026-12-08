@@ -7,7 +7,8 @@
   4. autopilot 轮次里（环境变量 S3G_DEVLINK_CYCLE）另加：autopilot 没熔断、在 autopilot 分支上、
      本轮只多了 1 个 commit 且是 base 的后代、本轮还没推过、
      从「上次成功推送的 commit（没推过就是 autopilot 启动时的基线，ap_state.push_base）」到 HEAD 的完整差异
-     没碰受保护路径（gate 会执行或读取的东西：测试、构建入口和配置、README、tools/devlink/）。
+     没碰受保护路径（gate 会执行或读取的东西：测试、构建入口和配置、README、tools/devlink/；
+     固件里的「救命代码」：OTA、签名、自检、帧编解码、命令解析、Kconfig），也没改 main/ble.c 里 devlink 的那几行。
 通过后 ota 命令带 sig = HMAC-SHA256(密钥, "<sid>|<size>|<sha256>|<url>")，密钥是 [ota] key（默认 ~/.s3gate-devlink/ota.key）。
 """
 
@@ -34,10 +35,25 @@ class Refused(Exception):
     """护栏拒绝。信息直接给 agent 看。"""
 
 
-# 受保护路径：gate 会执行或读取，autopilot 改了就等于改了自己的考卷。配置里的 protected_paths 只能往上加。
-# 以 / 结尾 = 整个目录；带 * 的按 fnmatch；其余是完整路径
+# 受保护路径，两类。配置里的 protected_paths 只能往上加。
+# 1. gate 会执行或读取的：autopilot 改了就等于改了自己的考卷。
+# 2. 固件里的「救命代码」：OTA 下载和切换、签名验证、自检判定、帧编解码、命令解析、devlink 的 Kconfig。
+#    改坏了，新固件可能转正以后再也收不到 OTA，修好的固件推不进去。这些只能由人审核后手动推送。
+# 以 / 结尾 = 整个目录；带 * ? [ 的按 fnmatch（* 也匹配 /）；其余是完整路径
 PROTECTED = ["tools/devlink/", "README.md", "test/", "tools/idf.sh", "CMakeLists.txt", "components/*/CMakeLists.txt",
-             "sdkconfig.defaults", "partitions.csv"]
+             "sdkconfig.defaults", "partitions.csv",
+             "components/devlink/devlink.c", "components/devlink/Kconfig",
+             "components/devlink/dl_ota*", "components/devlink/dl_valid*", "components/devlink/dl_sig*",
+             "components/devlink/dl_frame*", "components/devlink/dl_cmd*", "components/devlink/dl_evfmt*"]
+
+# 只保护文件里的几行：main/ble.c 还承载 MotoNav、码表传感器（CSC、心率、功率）、OBD、音乐等全部蓝牙功能，
+# 整份保护会让 autopilot 修不了蓝牙的 bug。差异里增删的行、或改动所在函数（hunk 头）含这些字样就拒绝：
+# devlink 下行命令的分流（#DL, → devlink_on_cmd）和 devlink 用的发送接口。
+# 没覆盖到的改法（比如删掉分流后的 return）由新固件自检的端到端确认兜底：回路不通就收不到 e2e_ack，自动回滚。
+PROTECTED_LINES = {
+    "main/ble.c": ["#DL,", "devlink", "ble_phone_bin", "ble_phone_mtu", "ble_phone_rssi", "ble_phone_bulk_ms",
+                   "s_dl_bulk_ms"],
+}
 
 
 def ap_cfg(cfg: Config) -> dict:
@@ -60,6 +76,25 @@ def is_protected(path: str, pats: list[str]) -> bool:
         elif path == p:
             return True
     return False
+
+
+def protected_lines_touched(repo: Path, since: str, head: str) -> list[str]:
+    """PROTECTED_LINES 里的文件：since..head 的差异碰到受保护的行就返回「文件: 那一行」。"""
+    hits = []
+    for path, marks in PROTECTED_LINES.items():
+        d = git(repo, "diff", "-U0", since, head, "--", path)
+        for ln in d.splitlines():
+            if ln.startswith(("+++", "---")):
+                continue
+            if ln.startswith("@@"):
+                text = ln.split("@@", 2)[-1]   # hunk 头后面是改动所在的函数
+            elif ln[:1] in "+-":
+                text = ln[1:]
+            else:
+                continue
+            if any(m in text for m in marks):
+                hits.append(f"{path}: {text.strip()[:80]}")
+    return hits
 
 
 def ota_key(cfg: Config) -> bytes:
@@ -132,6 +167,9 @@ def check_guards(cfg: Config, db, repo: Path, bin_p: Path, bin_sha: str, cycle: 
         bad = sorted({f for f in files if is_protected(f, a["protected"])})
         if bad:
             raise Refused(f"从上次推送 {since[:12]} 到 HEAD 改了受保护的路径：{', '.join(bad)}")
+        lines = protected_lines_touched(repo, since, head)
+        if lines:
+            raise Refused(f"从上次推送 {since[:12]} 到 HEAD 改了受保护的路径（devlink 的分流）：{'; '.join(lines[:5])}")
     return head, cts
 
 

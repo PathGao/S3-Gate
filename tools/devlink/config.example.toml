@@ -56,8 +56,14 @@ model = ""                     # 留空用 claude 默认模型
 max_budget_usd = 5             # 每轮花费上限
 timeout_s = 3600               # 每轮最长时间
 poll_s = 5
-# autopilot 的 commit 不许碰的路径。内置一组（tools/devlink/、README.md、test/、tools/idf.sh、CMakeLists.txt、
-# components/*/CMakeLists.txt、sdkconfig.defaults、partitions.csv），这里只能往上加
+# autopilot 的 commit 不许碰的路径。内置一组，这里只能往上加：
+#   gate 会执行或读取的：tools/devlink/、README.md、test/、tools/idf.sh、CMakeLists.txt、
+#     components/*/CMakeLists.txt、sdkconfig.defaults、partitions.csv
+#   固件里的救命代码（只能人审核后手动推送）：components/devlink/devlink.c、components/devlink/Kconfig、
+#     components/devlink/dl_ota*、dl_valid*、dl_sig*、dl_frame*、dl_cmd*、dl_evfmt*，
+#     以及 main/ble.c 里 devlink 的分流（不整份保护，只看
+#     含 #DL,、devlink、ble_phone_bin、ble_phone_mtu、ble_phone_rssi、ble_phone_bulk_ms、s_dl_bulk_ms 的行和函数）
+# 以 / 结尾是目录前缀，带 * 的按 fnmatch，其余是完整路径
 # protected_paths = []
 crash_repeat_limit = 2         # 同一崩溃签名修复后又出现几次就熔断
 rollback_limit = 2             # 新固件被回滚几次就熔断
