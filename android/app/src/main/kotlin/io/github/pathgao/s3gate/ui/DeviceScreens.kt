@@ -89,7 +89,14 @@ fun DeviceScreen(nav: Nav) {
             ListRow("重新看新手引导", icon = OrIcons.Help, subtitle = "权限、配对、车型、导航", onClick = { Onboarding.open() })
         }
         if (fake) ActionButton("断开假仪表", GateHub::stopFake, Modifier.fillMaxWidth(), icon = OrIcons.Close, kind = ButtonKind.OUTLINE)
-        else ActionButton("忘记这台仪表", GateHub::forget, Modifier.fillMaxWidth(), icon = OrIcons.Delete, kind = ButtonKind.DANGER)
+        else {
+            // 仪表没开时 App 会一直在后台找它：「断开」停止找、App 照常用；「退出」再把 App 关掉，下次打开再连
+            val off by GateHub.off.collectAsStateWithLifecycle()
+            if (off) ActionButton("连接仪表", GateHub::connect, Modifier.fillMaxWidth(), icon = OrIcons.Bluetooth, kind = ButtonKind.OUTLINE)
+            else ActionButton("断开仪表", GateHub::disconnect, Modifier.fillMaxWidth(), icon = OrIcons.Block, kind = ButtonKind.OUTLINE)
+            ActionButton("退出 App", GateHub::quit, Modifier.fillMaxWidth(), icon = OrIcons.Close, kind = ButtonKind.OUTLINE)
+            ActionButton("忘记这台仪表", GateHub::forget, Modifier.fillMaxWidth(), icon = OrIcons.Delete, kind = ButtonKind.DANGER)
+        }
     }
 }
 

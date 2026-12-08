@@ -120,7 +120,7 @@ object GateHub {
         io.github.pathgao.s3gate.flavor.Flavor.init(ctx)
         val p = prefs()
         _bound.value = p.getString(KEY_ADDR, null)?.let { BoundGate(it, p.getString(KEY_NAME, null)) }
-        if (_bound.value != null && canConnect()) GateService.start(ctx)
+        autoStart()
     }
 
     /** CDM 关联成功：记住，起前台服务去连 */
@@ -131,6 +131,42 @@ object GateHub {
         stopFake()
         GateService.start(ctx)
     }
+
+    /**
+     * 用户手动断开了（通知栏、仪表页的「断开」）：停前台服务，不再在后台找仪表，App 照常用（导航在手机上继续）。
+     * 只记在内存里：点「连接」、或退出后重新打开 App 就恢复自动连
+     */
+    private val _off = MutableStateFlow(false)
+    val off: StateFlow<Boolean> = _off.asStateFlow()
+
+    /** 记住了仪表、没手动断开、权限齐：起前台服务去连 */
+    private fun autoStart() { if (_bound.value != null && !_off.value && canConnect()) GateService.start(ctx) }
+
+    fun disconnect() {
+        _off.value = true
+        GateService.stop(ctx)
+    }
+
+    fun connect() {
+        _off.value = false
+        autoStart()
+    }
+
+    /**
+     * 退出（通知栏、仪表页的按钮）：停导航、断开仪表，界面收到 [quitting] 后关掉自己。
+     * 记住的仪表不清，下次打开 App 由 [resume] 重新连。手机自己的骑行记录有单独的通知和按钮，这里不动
+     */
+    fun quit() {
+        io.github.pathgao.s3gate.phone.PhoneHub.stopNav()
+        GateService.stop(ctx)
+        _off.value = false
+        _quitting.tryEmit(Unit)
+    }
+    private val _quitting = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val quitting: kotlinx.coroutines.flow.SharedFlow<Unit> = _quitting
+
+    /** 打开 App 时（MainActivity）：记住了仪表就连上；退出过以后再打开也走这里，手动断开着就不连 */
+    fun resume() = autoStart()
 
     /** 忘记这台仪表：断开、停服务、清掉记住的地址 */
     fun forget() {
@@ -177,7 +213,7 @@ object GateHub {
         scope.launch {
             if (!_fake.value) return@launch
             detach(); _fake.value = false
-            if (_bound.value != null && canConnect()) GateService.start(ctx)
+            autoStart()
         }
     }
 
