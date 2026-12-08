@@ -42,12 +42,12 @@
 | type | 名字 | payload |
 |---|---|---|
 | 1 | LOG | UTF-8 文本。第一行 `#L <first_seq> <lost>`，后面每行 `<ms>\t<日志行>`。ms 是开机毫秒，`lost` 是缓冲覆盖掉没发出去的条数 |
-| 2 | METRIC | JSON，每 5 秒一条：`{"t":ms,"up":s,"heap":B,"heap_min":B,"psram":B,"cpu":%,"spd":kmh,"mode":"moto","phone":1,"rssi":-60,"lv_max":ms,"push_max":ms,"fw":"<elf sha 前 16 位>"}`。拿不到的键不写。`lv_max`：这 5 秒里画屏任务一圈（等 `disp_lock` + `lv_timer_handler`）最长几毫秒；`push_max`：送屏一帧最长几毫秒。两个都是看卡顿用的，正常几十毫秒以内，几百就是用户能感到的卡（2026-12-08） |
+| 2 | METRIC | JSON，每 5 秒一条：`{"t":ms,"up":s,"heap":B,"heap_min":B,"psram":B,"cpu":%,"spd":kmh,"mode":"moto","phone":1,"rssi":-60,"lv_max":ms,"push_max":ms,"fw":"<elf sha 前 9 位>"}`。拿不到的键不写。`lv_max`：这 5 秒里画屏任务一圈（等 `disp_lock` + `lv_timer_handler`）最长几毫秒；`push_max`：送屏一帧最长几毫秒。两个都是看卡顿用的，正常几十毫秒以内，几百就是用户能感到的卡（2026-12-08） |
 | 3 | EVENT | JSON，见下面的事件表 |
 | 4 | AUDIO | `mark_id u32 LE | off u32 LE | 数据`。8 kHz、单声道、G.711 μ-law，每字节一个样本 |
 | 5 | AUDIO_END | JSON `{"id":N,"bytes":B,"rate":8000,"fmt":"ulaw"}` |
 | 6 | CORE | `off u32 LE | 数据`。数据是 coredump 分区从头开始的 `bytes` 字节原样（`esp_core_dump_image_get` 给的地址和长度）：24 字节头（`data_len`、`version`、`tasks_num`、`tcb_sz`、`mem_segs_num`、`chip_rev`，各 u32 LE；`data_len` 等于总长 `bytes`，`version` 是 0x0102 = ELF + CRC32）+ ELF + 对齐填充 + 末尾 4 字节 CRC32。不是裸 ELF：ELF 从偏移 24 开始，`esp-coredump` 要用 `--core-format raw` 读 |
-| 7 | CORE_END | JSON `{"bytes":B,"fw":"<elf sha 前 16 位>"}` |
+| 7 | CORE_END | JSON `{"bytes":B,"fw":"<elf sha 前 9 位>"}`。`fw` 是上传时正在跑的固件，不一定是崩溃时那个（OTA 刚换过时不一样）；崩溃时的 sha 在转储 ELF 的 `ESP_CORE_DUMP_INFO` 注释里，Mac 端以它为准。固件开机时不解析转储，只原样读 |
 | 8 | SNAP | `id u32 LE | off u32 LE | 数据`。截屏：最近交给送屏的那块帧缓冲（没转角度），每 2×2 取平均缩成 233×233，再行程编码：每段 3 字节 `n u8（1–255）| 像素 RGB565 u16 LE`（`components/devlink/dl_snap.h`）。不经过 LVGL，画屏任务卡死也截得到 |
 | 9 | SNAP_END | JSON `{"id":N,"bytes":B,"w":233,"h":233,"fmt":"rle565"}` |
 
@@ -55,7 +55,7 @@ EVENT：
 
 | ev | 字段 | 什么时候 |
 |---|---|---|
-| `boot` | `reset`、`fw`（elf sha 前 16 位）、`ota_state`、`part`；回滚后多 `rollback`（原因）；OTA 后第一次开机多 `sid` | 每次开机。`sid` 是切过去的那次 OTA 会话号（NVS 里记的），新固件待验证的第一次开机、以及被回滚后旧固件的那次开机才带 |
+| `boot` | `reset`、`fw`（elf sha 前 9 位）、`ota_state`、`part`；回滚后多 `rollback`（原因）；OTA 后第一次开机多 `sid` | 每次开机。`sid` 是切过去的那次 OTA 会话号（NVS 里记的），新固件待验证的第一次开机、以及被回滚后旧固件的那次开机才带 |
 | `ota` | `st`、`sid`，另按 `st` 带：`recv` 带 `pct`；`retry` 带 `reason`、`try`；`abort` 带 `reason`；`selftest_err` 带 `step`（`mark` 或 `rollback`）、`err`（esp_err 名字） | `st` 取 `recv`、`ready`、`applied`、`retry`、`abort`、`selftest_err`。每条都带当前 OTA 会话的 `sid`，接收端按它对会话，不按「设备最新一轮」猜 |
 | `valid` | OTA 后第一次开机时带 `sid`；`phone_ms`、`ack_ms`、`wifi_ms`：手机连回来、收到 `e2e_ack`、连上热点时的开机毫秒（-1 = 不要求或没等过；没有 `sid` 时不带 `wifi_ms`） | 新固件自检通过、确认写成功以后 |
 | `e2e` | `sid`（这次 OTA 的会话号，没有就是 0）；`pre`：1 = 切换前问 Mac 在不在 | 新固件待验证、手机连着、还没收到 `e2e_ack` 时，每 10 秒一条；新固件下好待切换、手机连着时也每 10 秒一条，带 `pre`（第 4 节） |

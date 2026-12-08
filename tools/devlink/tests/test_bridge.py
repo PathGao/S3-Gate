@@ -168,3 +168,31 @@ def test_e2e_request_without_sid_acks_zero(br):
     """没有会话号的待验证开机（不是 WiFi OTA 来的）：按 sid 0 回。"""
     br.ev("D1", {"ev": "e2e"})
     assert br.pending_jobs == [("e2e_ack", 0)]
+
+
+# ---------- fw 长短不一：固件报 9 位，push_ota 登记 16 位 ----------
+
+def test_boot_with_9_char_fw_is_not_a_rollback(br):
+    """OTA 后新固件开机，boot 里的 fw 是 9 位前缀：认作推送的那个（applied），不能当成回滚"""
+    add_session(br, 3, "1a2b3c4d5e6f7a8b9c", "ready")
+    br.ev("D1", {"ev": "boot", "reset": "sw", "fw": "1a2b3c4d5", "ota_state": "pending_verify", "sid": 3})
+    assert sessions(br) == {3: "applied"}
+    assert br.db.execute("SELECT COUNT(*) FROM events WHERE ev='_rollback'").fetchone()[0] == 0
+
+
+def test_valid_finds_session_by_9_char_fw(br):
+    add_session(br, 4, "1a2b3c4d5e6f7a8b9c", "applied")
+    add_session(br, 5, "ffffffffffffffff", "ready")
+    br.ev("D1", {"ev": "valid", "fw": "1a2b3c4d5"})
+    assert sessions(br)[4] == "valid"
+
+
+def test_core_end_uses_sha_inside_dump(br):
+    """OTA 刚换过固件：CORE_END 的 fw 是现在跑的，转储里的是崩溃时的，存后者"""
+    from devlink.sim import flash_core
+    from test_coredump import core_elf_with_sha
+
+    img = flash_core(core_elf_with_sha("1a2b3c4d5"))
+    br.up("D1", proto.CORE, proto.build_core(0, img))
+    br.up("D1", proto.CORE_END, json.dumps({"bytes": len(img), "fw": "999999999"}).encode())
+    assert br.db.execute("SELECT fw FROM coredumps").fetchone()[0] == "1a2b3c4d5"

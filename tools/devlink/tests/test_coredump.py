@@ -105,3 +105,74 @@ def test_parse_hands_flash_image_to_esp_coredump(tmp_path):
     assert status == "parsed", summary
     assert "uk_draw" in summary
     conn.close()
+
+
+# ---------- 转储里自带的固件 sha（ESP_CORE_DUMP_INFO 注释）----------
+
+def note(name: bytes, n_type: int, desc: bytes) -> bytes:
+    nm = name + b"\0"
+    return (struct.pack("<3I", len(nm), len(desc), n_type) + nm + bytes(-len(nm) % 4)
+            + desc + bytes(-len(desc) % 4))
+
+
+def core_elf_with_sha(sha: str) -> bytes:
+    """ELF32 core：一个 PT_NOTE 段（先放一条别的注释，再放 ESP_CORE_DUMP_INFO）+ 一个 4 字节 PT_LOAD。
+    desc 同 ESP-IDF core_dump_elf.c 的 core_dump_elf_version_info_t：version u32 + 66 字节 sha 字符串（NUL 补齐）"""
+    notes = note(b"CORE", 1, bytes(8)) + note(b"ESP_CORE_DUMP_INFO", 8266,
+                                               struct.pack("<I", 0x0102) + sha.encode().ljust(66, b"\0"))
+    phoff, n = 52, 2
+    data_off = phoff + 32 * n
+    hdr = (b"\x7fELF\x01\x01\x01" + bytes(9)
+           + struct.pack("<HHIIIIIHHHHHH", 4, 94, 1, 0, phoff, 0, 0, 52, 32, n, 40, 0, 0))
+    ph = (struct.pack("<8I", 4, data_off, 0, 0, len(notes), len(notes), 0, 4)
+          + struct.pack("<8I", 1, data_off + len(notes), 0x3FC80000, 0x3FC80000, 4, 4, 6, 4))
+    return hdr + ph + notes + b"\xde\xad\xbe\xef"
+
+
+def test_dump_fw_reads_esp_info_note():
+    assert coredump.dump_fw(flash_core(core_elf_with_sha("1a2b3c4d5"))) == "1a2b3c4d5"
+    assert coredump.dump_fw(flash_core(core_elf_with_sha("ABCDEF0123456789" * 4))) == "abcdef0123456789" * 4
+    assert coredump.dump_fw(flash_core(MIN_CORE_ELF)) is None          # 没有这条注释
+    assert coredump.dump_fw(b"garbage" * 10) is None                   # 不是转储
+    assert coredump.dump_fw(flash_core(core_elf_with_sha("1a2b3c4d5"))[:80]) is None   # 截断
+
+
+@pytest.mark.skipif(_idf_python() is None, reason="本机没有 ESP-IDF 的 python 环境（esp_coredump）")
+def test_dump_fw_agrees_with_esp_coredump(tmp_path):
+    """ESP-IDF 自带的 esp_coredump 从同一份样本读出的 ESP_CORE_DUMP_INFO 和我们读的一样"""
+    p = tmp_path / "s.core"
+    p.write_bytes(flash_core(core_elf_with_sha("1a2b3c4d5")))
+    code = textwrap.dedent("""
+        import sys
+        from esp_coredump.corefile.loader import ESPCoreDumpFileLoader
+        from esp_coredump.corefile.elf import ESPCoreDumpElfFile
+        ld = ESPCoreDumpFileLoader(sys.argv[1], False)
+        ld.create_corefile()
+        e = ESPCoreDumpElfFile(ld.core_elf_file, e_machine=94)
+        for seg in e.note_segments:
+            for s in seg.note_secs:
+                if s.name == b"ESP_CORE_DUMP_INFO" and s.type == ESPCoreDumpElfFile.PT_ESP_INFO:
+                    print("sha", s.desc[4:4 + 64].rstrip(b"\\0").decode())
+    """)
+    r = subprocess.run([str(_idf_python()), "-c", code, str(p)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "sha 1a2b3c4d5" in r.stdout
+
+
+def test_fw_match_prefix():
+    assert coredump.fw_match("1a2b3c4d5", "1a2b3c4d5e6f7a8b")      # 固件 9 位 vs 登记 16 位
+    assert coredump.fw_match("1A2B3C4D5E6F7A8B", "1a2b3c4d5")
+    assert not coredump.fw_match("1a2b3c4d6", "1a2b3c4d5e6f7a8b")
+    assert not coredump.fw_match("1a2b3c4", "1a2b3c4d5e6f7a8b")      # 不到 8 位不认
+    assert not coredump.fw_match("", "1a2b3c4d5") and not coredump.fw_match(None, "1a2b3c4d5")
+
+
+def test_lookup_elf_by_9_char_fw(tmp_path):
+    cfg = cfgmod.load(write_config(tmp_path / "home", 1, 1))
+    conn = store.connect(cfg.db)
+    elf = tmp_path / "app.elf"
+    elf.write_bytes(b"\x7fELF app")
+    conn.execute("INSERT INTO elfs(sha16, path, reg_ts) VALUES(?,?,?)", ("1a2b3c4d5e6f7a8b", str(elf), 1.0))
+    assert coredump.lookup_elf(conn, "1a2b3c4d5") == elf
+    assert coredump.lookup_elf(conn, "9a2b3c4d5") is None
+    conn.close()

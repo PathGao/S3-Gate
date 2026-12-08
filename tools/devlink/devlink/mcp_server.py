@@ -140,8 +140,10 @@ def status(device: str | None = None) -> str:
         fw = fw or bj.get("fw")
         out.append(f"最近开机 {hms(b[1])}：reset={bj.get('reset')} ota_state={bj.get('ota_state')}")
     if fw:
-        e = conn.execute("SELECT src FROM elfs WHERE sha16=?", (fw[:16],)).fetchone()
-        out.append(f"固件 fw={fw}（{'ELF 已登记 ' + e[0] if e else 'ELF 未登记，崩溃解析不了'}）")
+        from .coredump import fw_match
+
+        e = next((r for r in conn.execute("SELECT sha16, src FROM elfs ORDER BY reg_ts DESC") if fw_match(fw, r[0])), None)
+        out.append(f"固件 fw={fw}（{'ELF 已登记 ' + e[1] if e else 'ELF 未登记，崩溃解析不了'}）")
     g = conn.execute(
         "SELECT kind, COUNT(*), SUM(missing) FROM gaps WHERE dev=? AND rx_ts > ? GROUP BY kind", (dev, time.time() - 3600)
     ).fetchall()

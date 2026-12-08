@@ -231,7 +231,7 @@ def push_ota(cfg: Config, dev: str, build_dir: Path | None = None, dry_run: bool
         err = verify_http(url, size)
         if err:
             raise Refused(f"上传后 HTTP 核对不过，没发 ota 命令：{err}")
-    # 登记 ELF：崩溃转储靠 fw（ELF sha 前 16 位）找它
+    # 登记 ELF：崩溃转储靠 fw（ELF sha 前缀，coredump.fw_match）找它
     cfg.elf_dir.mkdir(parents=True, exist_ok=True)
     elf_dst = cfg.elf_dir / f"{elf_sha[:16]}.elf"
     shutil.copyfile(elf_p, elf_dst)
