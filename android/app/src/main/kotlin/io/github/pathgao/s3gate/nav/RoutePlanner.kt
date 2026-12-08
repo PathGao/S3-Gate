@@ -82,9 +82,8 @@ class RoutePlanner(private val engine: NavEngineAmap, ctx: android.content.Conte
                 else -> false
             }
             else -> {
-                navi.setCarInfo(AMapCarInfo().apply {
-                    if (r.mode == Mode.MOTO) { carType = "11"; motorcycleCC = 250 } else carType = "0"
-                })
+                // 摩托也按汽车算，「不走高速」默认开（RoutePlan.defaultNoHighway）。高德摩托算路要商务开通，没开通报错误码 16
+                navi.setCarInfo(AMapCarInfo().apply { carType = "0" })
                 val s = r.strategy
                 navi.calculateDriveRoute(from, to, vias, navi.strategyConvert(s.avoidJam, s.noHighway, s.avoidToll, s.preferHighway, s.multiple))
             }

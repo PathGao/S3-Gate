@@ -125,11 +125,8 @@ object RoutePlanHub {
     fun setDest(r: Recents.Item) { set { reset().copy(dest = r.pt, destAddr = r.address) }; auto() }
     fun clearFrom() { set { reset().copy(from = null) }; auto() }
 
-    /** 失败提示里的按钮（V4）：重试同一组输入，或换成汽车 + 不走高速再算 */
-    fun fix(f: io.github.pathgao.s3gate.core.route.RouteError.Fix) {
-        if (f == io.github.pathgao.s3gate.core.route.RouteError.Fix.USE_CAR) { set { reset().copy(mode = Mode.CAR, noHighway = true) }; auto() }
-        else { lastKey = null; calc() }
-    }
+    /** 失败提示里的按钮（V4）：重试同一组输入 */
+    fun fix(f: io.github.pathgao.s3gate.core.route.RouteError.Fix) { lastKey = null; calc() }
 
     /** 加途经点：满 3 个或和已有的重复时说一句 */
     fun addVia(p: Place) {
@@ -167,7 +164,7 @@ object RoutePlanHub {
                 if (err.message == RoutePlanner.REPLACED) return
                 // 多条失败时退一步只要一条，还失败才报错
                 if (!retried && req.strategy.multiple) { p.calc(req.copy(strategy = req.strategy.copy(multiple = false))) { done(it, true) }; return }
-                set { copy(busy = false, fail = io.github.pathgao.s3gate.core.route.RouteError.calc(err, u.mode)) }
+                set { copy(busy = false, fail = io.github.pathgao.s3gate.core.route.RouteError.calc(err)) }
             }
         }
         p.calc(req) { done(it, false) }

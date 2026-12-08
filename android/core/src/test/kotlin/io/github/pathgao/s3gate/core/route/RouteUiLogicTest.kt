@@ -33,26 +33,16 @@ class RouteUiLogicTest {
         assertEquals("离你 1105 km", RoutePlan.awayText(a, NamedPt("C", 40.25, 120.15)), "100 km 以上不带小数")
     }
 
-    @Test fun motoWithoutPermissionSuggestsCar() {
-        val e = CalcFailure(16, "原始算路类型为：1原始引擎错误码为：2开平错误码为：13rest服务错误码：10012")
-        val x = RouteError.calc(e, Mode.MOTO)
-        assertEquals("这条路摩托算不出来", x.title)
-        assertEquals(RouteError.Fix.USE_CAR, x.fix)
-        assertTrue(x.detail!!.contains("10012"), "错误码收进详情")
-        // 汽车同样没权限：不再建议换汽车
-        assertEquals(RouteError.Fix.RETRY, RouteError.calc(e, Mode.CAR).fix)
-    }
-
     @Test fun calcErrorsInPlainWords() {
-        assertEquals("没网，连上网后再算", RouteError.calc(CalcFailure(2, null), Mode.CAR).title)
-        assertEquals("起点到终点太远，算不了", RouteError.calc(CalcFailure(20, null), Mode.CAR).title)
-        assertTrue(RouteError.calc(CalcFailure(11, null), Mode.CAR).title.startsWith("这几个点之间找不到能走的路"))
-        assertEquals("还没定位到，等手机定位好再算", RouteError.calc(CalcRefused("拒绝"), Mode.BIKE).title)
-        assertEquals("算路没回音，网络可能不好", RouteError.calc(IllegalStateException("算路超时（30 秒没回音）"), Mode.CAR).title)
-        assertEquals("没算出路线", RouteError.calc(CalcFailure(19, null), Mode.CAR).title)
+        assertEquals("没网，连上网后再算", RouteError.calc(CalcFailure(2, null)).title)
+        assertEquals("起点到终点太远，算不了", RouteError.calc(CalcFailure(20, null)).title)
+        assertTrue(RouteError.calc(CalcFailure(11, null)).title.startsWith("这几个点之间找不到能走的路"))
+        assertEquals("还没定位到，等手机定位好再算", RouteError.calc(CalcRefused("拒绝")).title)
+        assertEquals("算路没回音，网络可能不好", RouteError.calc(IllegalStateException("算路超时（30 秒没回音）")).title)
+        assertEquals("没算出路线", RouteError.calc(CalcFailure(19, null)).title)
         // 人话里不带错误码和品牌名
         listOf(2, 3, 11, 13, 16, 19, 20).forEach { c ->
-            val t = RouteError.calc(CalcFailure(c, "x"), Mode.MOTO).title
+            val t = RouteError.calc(CalcFailure(c, "x")).title
             assertFalse(t.any { it.isDigit() } || "高德" in t, t)
         }
     }

@@ -140,8 +140,8 @@ private fun NavNow(n: io.github.pathgao.s3gate.phone.NavUi, nav: Nav) {
     SectionCard(listOfNotNull(n.engine, n.dest).joinToString(" · ")) {
         if (f != null) {
             io.github.pathgao.s3gate.ui.components.ErrorBox(f, {
-                // 路线页直接发起的：原样重试或换汽车；选路页发起的：用选路页选好的那条再开一次
-                if (PhoneHub.canRetryHere) PhoneHub.retryNav(f.fix == io.github.pathgao.s3gate.core.route.RouteError.Fix.USE_CAR)
+                // 路线页直接发起的：原样重试；选路页发起的：用选路页选好的那条再开一次
+                if (PhoneHub.canRetryHere) PhoneHub.retryNav()
                 else RoutePlanHub.go(n.engine == PhoneHub.ENGINE_AMAP_SIM)
             }, Modifier.padding(vertical = 8.dp))
             ActionButton("取消", { PhoneHub.stopNav() }, Modifier.fillMaxWidth().padding(bottom = 8.dp), kind = ButtonKind.OUTLINE)

@@ -13,7 +13,7 @@ data class Place(val name: String, val address: String?, val gcj: LatLon)
  */
 interface NavEngine {
     /** 开始导航到 [dest]；[from] 给了就从这里算路（模拟导航、没定位时），[simulate] 为真走引擎自己的模拟 */
-    fun start(dest: Place, mode: Mode, simulate: Boolean, from: LatLon?, noHighway: Boolean = false)
+    fun start(dest: Place, mode: Mode, simulate: Boolean, from: LatLon?)
     fun stop()
     fun close()
 

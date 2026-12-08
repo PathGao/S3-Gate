@@ -119,7 +119,7 @@ class NavEngineAmap(ctx: Context, private val sink: NavSink) : NavEngine {
         navi.addAMapNaviListener(l)
     }
 
-    override fun start(dest: Place, mode: Mode, simulate: Boolean, from: LatLon?, noHighway: Boolean) {
+    override fun start(dest: Place, mode: Mode, simulate: Boolean, from: LatLon?) {
         this.simulate = simulate
         started = false
         calculating = true
@@ -130,11 +130,11 @@ class NavEngineAmap(ctx: Context, private val sink: NavSink) : NavEngine {
             Mode.BIKE -> if (start != null) navi.calculateRideRoute(start, to, TravelStrategy.SINGLE)
                          else navi.calculateRideRoute(NaviLatLng(dest.gcj.lat, dest.gcj.lon))
             else -> {
-                navi.setCarInfo(AMapCarInfo().apply {
-                    if (mode == Mode.MOTO) { carType = "11"; motorcycleCC = 250 } else carType = "0"
-                })
-                // 躲拥堵；不走高速只在失败后「改用汽车、不走高速再算」时开；只要一条
-                navi.calculateDriveRoute(start, to, emptyList(), navi.strategyConvert(true, noHighway, false, false, false))
+                // 摩托也按汽车算（高德摩托算路是收费服务，要商务开通，没开通报错误码 16），靠「不走高速」避开禁摩的高速。
+                // 车型设回普通汽车，免得 SDK 记着别处设过的车型
+                navi.setCarInfo(AMapCarInfo().apply { carType = "0" })
+                // 躲拥堵；摩托不走高速；只要一条
+                navi.calculateDriveRoute(start, to, emptyList(), navi.strategyConvert(true, mode == Mode.MOTO, false, false, false))
             }
         }
         if (!ok) { calculating = false; sink.failed(CalcRefused("地图 SDK 拒绝算路（多半是没定位或 Key 不对）")) }

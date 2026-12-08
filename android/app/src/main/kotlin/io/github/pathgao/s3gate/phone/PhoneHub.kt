@@ -237,10 +237,9 @@ object PhoneHub {
     }
 
     /**
-     * 地图导航到 [p]；[simulate] 用地图 SDK 的模拟导航（从手机当前位置出发）。[mode] 不给就跟仪表车型；
-     * [noHighway] 只在失败后「改用汽车、不走高速再算」时为真
+     * 地图导航到 [p]；[simulate] 用地图 SDK 的模拟导航（从手机当前位置出发）。[mode] 不给就跟仪表车型
      */
-    fun navigate(p: Place, simulate: Boolean, mode: io.github.pathgao.s3gate.core.gate.proto.Mode? = null, noHighway: Boolean = false) = scope.launch {
+    fun navigate(p: Place, simulate: Boolean, mode: io.github.pathgao.s3gate.core.gate.proto.Mode? = null) = scope.launch {
         if (!Amap.ready(ctx)) { _nav.value = _nav.value.copy(status = if (!Amap.hasKey) Amap.NEED_KEY else NEED_AGREE); return@launch }
         dropGhost()
         stopEngines()
@@ -250,12 +249,12 @@ object PhoneHub {
         val err = withContext(Dispatchers.Main) {
             runCatching {
                 val e = amap ?: NavEngineAmap(ctx, sink).also { amap = it }
-                e.start(p, m, simulate, from, noHighway)
+                e.start(p, m, simulate, from)
             }.exceptionOrNull()
         }
         navFrame = null
         _nav.value = _nav.value.copy(engine = if (simulate) ENGINE_AMAP_SIM else ENGINE_AMAP, dest = p.name, results = emptyList(),
-            simPaused = false, simKmh = NavEngineAmap.EMU_KMH, fail = err?.let { RouteError.calc(it, m) })
+            simPaused = false, simKmh = NavEngineAmap.EMU_KMH, fail = err?.let { RouteError.calc(it) })
         if (err == null) startTicker()
     }
 
@@ -264,16 +263,16 @@ object PhoneHub {
         _nav.value = _nav.value.copy(mapStatus = if (_phone.value.mapPush && !GateHub.current.connected) "底图：连上仪表后推送" else null)
     }
 
-    /** 上一次从路线页直接发起的导航，失败卡片「重试」「改用汽车」用 */
+    /** 上一次从路线页直接发起的导航，失败卡片「重试」用 */
     private data class LastNav(val p: Place, val simulate: Boolean, val mode: io.github.pathgao.s3gate.core.gate.proto.Mode)
     private var lastNav: LastNav? = null
     /** 选路页发起的导航失败时，「重试」回选路页重新算（选路页有完整的终点、途经点） */
     val canRetryHere get() = lastNav != null
 
-    /** 失败卡片的按钮（V5）：[useCar] 为真时按汽车、不走高速再算 */
-    fun retryNav(useCar: Boolean) {
+    /** 失败卡片的「重试」（V5） */
+    fun retryNav() {
         val l = lastNav ?: return
-        if (useCar) navigate(l.p, l.simulate, io.github.pathgao.s3gate.core.gate.proto.Mode.CAR, noHighway = true) else navigate(l.p, l.simulate, l.mode)
+        navigate(l.p, l.simulate, l.mode)
     }
 
     fun stopNav() = scope.launch {
@@ -480,7 +479,7 @@ object PhoneHub {
         // 开导航时算路失败（V5）：卡片换成失败态，停掉计时
         override fun failed(e: Throwable) { scope.launch {
             navTicker?.cancel()
-            _nav.value = _nav.value.copy(status = null, fail = RouteError.calc(e, lastNav?.mode ?: GateHub.current.mode ?: io.github.pathgao.s3gate.core.gate.proto.Mode.MOTO))
+            _nav.value = _nav.value.copy(status = null, fail = RouteError.calc(e))
         } }
     }
 
