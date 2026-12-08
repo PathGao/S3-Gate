@@ -3,7 +3,8 @@
 # 另外出两张顺序表（docs/operation-logic.md 3.1「翻页顺序」）：
 #   主表盘按编号排（选择页翻页、顶部「21 / 71」计数都按它）；
 #   左右滑一圈（表盘上左右滑换表盘）：主表盘按编号排，侧页挂在它在 registry.c 里的前一个主表盘后面，
-#   排在注册表最后一个的侧页放在圈尾（也就是第一个主表盘的右边，右滑到）。
+#   注册表里最后一个侧页放在圈尾（也就是第一个主表盘的右边，右滑到）。它后面再注册的主表盘不影响这条，
+#   新表盘只能加在表尾（已存的表盘列表按注册序号记）。
 # 再出一张分类表（选择页上下滑换类、左右滑在类里翻）：按系列 groups 的顺序，每类里主表盘按编号排，
 #   一个主表盘都没有的类（摩托的「侧页」）不出。
 # 用法：python3 tools/gen_dial_codes.py
@@ -75,10 +76,9 @@ for mode, names in enumerate(regs):
     order.append(mains)
     r = list(mains)
     tail = []
-    for i in range(len(names)):
-        if not by_pos[(mode, i)]["side"] or hid(i):
-            continue
-        if i == len(names) - 1:
+    sides = [i for i in range(len(names)) if by_pos[(mode, i)]["side"] and not hid(i)]
+    for i in sides:
+        if i == sides[-1]:
             tail.append(i)
             continue
         prev = i - 1

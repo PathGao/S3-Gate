@@ -107,8 +107,8 @@ static const dial_code_t m2[] = {
 };
 // M01、M02、M03、M04、M05、M06、M07、M08、M09、M10、M11、M12、M13、M16、M17
 static const unsigned char o0[] = {0, 2, 10, 11, 12, 7, 3, 13, 8, 4, 5, 6, 9, 15, 16};
-// 左右滑：M01、M14、M02、M03、M04、M05、M06、M07、M08、M15、M09、M10、M11、M12、M13、M16、M17
-static const unsigned char r0[] = {0, 1, 2, 10, 11, 12, 7, 3, 13, 14, 8, 4, 5, 6, 9, 15, 16};
+// 左右滑：M01、M14、M02、M03、M04、M05、M06、M07、M08、M09、M10、M11、M12、M13、M16、M17、M15
+static const unsigned char r0[] = {0, 1, 2, 10, 11, 12, 7, 3, 13, 8, 4, 5, 6, 9, 15, 16, 14};
 // B01、B02、B03、B04、B05、B06、B07、B08、B09
 static const unsigned char o1[] = {0, 1, 2, 7, 4, 5, 6, 3, 8};
 // 左右滑：B01、B02、B03、B04、B05、B06、B07、B08、B09
