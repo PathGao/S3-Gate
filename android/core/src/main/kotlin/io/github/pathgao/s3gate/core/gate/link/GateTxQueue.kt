@@ -18,8 +18,8 @@ class GateTxQueue(private val maxText: Int = 120) {
     val binaryEmpty get() = binary.isEmpty()
 
     fun sendText(msg: String) {
-        val k = classOf(msg)
-        val i = text.indexOfFirst { classOf(it) == k }
+        // devlink 下行命令（`#DL,`）每条都要到，不做同类替换：wifi 后紧跟 ota 时不能把 wifi 顶掉
+        val i = if (msg.startsWith(DEVLINK)) -1 else classOf(msg).let { k -> text.indexOfFirst { classOf(it) == k } }
         if (i >= 0) { text[i] = msg; return }
         if (text.size >= maxText) text.removeFirst()
         text.addLast(msg)
@@ -61,6 +61,8 @@ class GateTxQueue(private val maxText: Int = 120) {
     fun clear() { text.clear(); binary.clear() }
 
     companion object {
+        private const val DEVLINK = "#DL,"
+
         /**
          * 同类替换的「类」。
          * - `#S` 扩展取前 3 个字符（设计文档 4.2）；但 `#SK`、`#SB` 再带上第二段（键、传感器类），

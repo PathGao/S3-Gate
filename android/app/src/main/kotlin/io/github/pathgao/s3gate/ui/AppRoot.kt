@@ -78,6 +78,8 @@ sealed interface Page {
     data object NavMap : Page
     /** 导航设置：导航语音、仪表地图开关、底图现状（从路线页收进来，V18） */
     data object NavSettings : Page
+    /** 开发调试：devlink 中转的服务器、证书、热点（docs/devlink.md） */
+    data object Devlink : Page
 }
 
 /** 界面导航的唯一持有者：当前标签和二级页栈 */
@@ -130,6 +132,7 @@ fun AppRoot(nav: Nav) {
             Page.RoutePlan -> RoutePlanScreen(nav)
             Page.NavMap -> NavMapScreen(nav)
             Page.NavSettings -> NavSettingsScreen(nav)
+            Page.Devlink -> DevlinkScreen(nav)
             is Page.Record -> RecordScreen(nav, (nav.stack.last() as Page.Record).id)
         }
         NoticeBar(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
@@ -230,7 +233,7 @@ object DebugStart {
         when (i.getStringExtra("page")) {
             "dials" -> nav.open(Page.Dials); "settings" -> nav.open(Page.Settings); "rider" -> nav.open(Page.Rider); "log" -> nav.open(Page.ProtoLog); "about" -> nav.open(Page.About)
             "sensors" -> nav.open(Page.Sensors); "recording" -> nav.open(Page.Recording); "latest" -> openLatest = true
-            "phone" -> nav.open(Page.Phone); "dialmanage" -> nav.open(Page.DialManage)
+            "phone" -> nav.open(Page.Phone); "dialmanage" -> nav.open(Page.DialManage); "devlink" -> nav.open(Page.Devlink)
             "navmap" -> { nav.go(Tab.ROUTES); nav.open(Page.NavMap) }
             "plan" -> { io.github.pathgao.s3gate.nav.RoutePlanHub.open(null); nav.go(Tab.ROUTES); nav.open(Page.RoutePlan) }
             "navsettings" -> { nav.go(Tab.ROUTES); nav.open(Page.NavSettings) }

@@ -29,6 +29,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "esp_heap_caps.h"
+#include "devlink.h"
 
 // 所有回调（GATT、GAP、1 秒定时）都跑在 NimBLE 主机任务里，下面的静态变量只在这一个任务里读写，不加锁。
 
@@ -346,12 +347,19 @@ static void miss_after_chunk(const uint8_t *p, size_t n)
     ble_npl_callout_reset(&s_miss, ble_npl_time_ms_to_ticks32(BULK_MISS_IDLE_MS));
 }
 
+static int64_t s_dl_bulk_ms;   // 最近一次收到 'M' 大块数据，devlink 的语音、崩溃转储在 App 发地图块时让路（ble_phone_bulk_ms）
+
 static void on_phone_data(const uint8_t *p, size_t n)
 {
     // App 车速不变就不重发 #v，链路上还有消息（含心跳 P）就当车速仍是这个值
     s_spd[SPD_PHONE].ms = now_ms();
     if (n == 0) return;
+    if (n > 4 && memcmp(p, "#DL,", 4) == 0) {   // devlink 下行命令，原版 App 不发（docs/devlink.md 第 2 节）
+        devlink_on_cmd((const char *)p + 4, n - 4);
+        return;
+    }
     if (p[0] == 'M') {   // 大块数据：type 2 路线、3 底图、5 全彩帧存进 PSRAM，收齐解码合格才回 K（docs/motonav-protocol.md 2.15）
+        __atomic_store_n(&s_dl_bulk_ms, now_ms(), __ATOMIC_RELAXED);
         uint8_t type, id;
         if (!motonav_bulk_feed(&s_bulk, p, n, &type, &id)) {
             miss_after_chunk(p, n);
@@ -918,3 +926,32 @@ void ble_start(void)
 
     nimble_port_freertos_init(host_task);
 }
+
+// ---------- devlink（components/devlink，docs/devlink.md 第 1 节）----------
+// 下面几个任何任务都能调：NimBLE 的通知、MTU、RSSI 接口自己拿主机锁
+
+bool ble_phone_bin(const uint8_t *p, size_t n)
+{
+    if (s_phone == NONE || !s_tx_sub) return false;
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(p, n);
+    // 失败时 om 由 NimBLE 释放。不记进 s_ntf_fail：devlink 发满了会自己退避重发，别冲淡 MotoNav 通知的失败计数
+    return om && ble_gatts_notify_custom(s_phone, s_tx_handle, om) == 0;
+}
+
+int ble_phone_mtu(void)
+{
+    uint16_t c = s_phone;
+    if (c == NONE || !s_tx_sub) return 0;
+    return ble_att_mtu(c);
+}
+
+bool ble_phone_rssi(int *rssi)
+{
+    uint16_t c = s_phone;
+    int8_t r;
+    if (c == NONE || ble_gap_conn_rssi(c, &r) != 0) return false;
+    *rssi = r;
+    return true;
+}
+
+int64_t ble_phone_bulk_ms(void) { return __atomic_load_n(&s_dl_bulk_ms, __ATOMIC_RELAXED); }

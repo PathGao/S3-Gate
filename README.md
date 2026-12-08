@@ -31,6 +31,18 @@ cc -I main -I main/dials test/test_dial_codes.c main/dials/dial_codes.c -o /tmp/
 cc -I main test/test_lean.c main/lean.c -lm -o /tmp/test_lean && /tmp/test_lean
 cc -I main test/test_onboard.c main/onboard.c -lm -o /tmp/test_onboard && /tmp/test_onboard
 cc -I main test/test_gforce.c main/gforce.c -lm -o /tmp/test_gforce && /tmp/test_gforce
+cc -I components/devlink test/test_dl_ring.c components/devlink/dl_ring.c -o /tmp/test_dl_ring && /tmp/test_dl_ring
+cc -I components/devlink test/test_dl_ota_sm.c components/devlink/dl_ota_sm.c -o /tmp/test_dl_ota_sm && /tmp/test_dl_ota_sm
+cc -I components/devlink test/test_dl_frame.c components/devlink/dl_frame.c components/devlink/dl_logq.c components/devlink/dl_ring.c -o /tmp/test_dl_frame && /tmp/test_dl_frame
+cc -I components/devlink test/test_dl_ulaw.c components/devlink/dl_ulaw.c -o /tmp/test_dl_ulaw && /tmp/test_dl_ulaw
+cc -I components/devlink test/test_dl_auto.c components/devlink/dl_auto.c -o /tmp/test_dl_auto && /tmp/test_dl_auto
+J=../DivelinkOS/.cache/esp-idf/components/json/cJSON   # IDF 自带的 cJSON
+cc -I components/devlink -I $J test/test_dl_cmd.c components/devlink/dl_cmd.c $J/cJSON.c -lm -o /tmp/test_dl_cmd && /tmp/test_dl_cmd
+M=../DivelinkOS/.cache/esp-idf/components/mbedtls/mbedtls   # IDF 自带的 mbedtls（ota 签名用 HMAC-SHA256）
+cc -I components/devlink -I test -I $J -I $M/include -DMBEDTLS_CONFIG_FILE='"dl_mbedtls_host.h"' test/test_dl_sig.c components/devlink/dl_sig.c components/devlink/dl_cmd.c $J/cJSON.c $M/library/md.c $M/library/sha256.c $M/library/platform_util.c -lm -o /tmp/test_dl_sig && /tmp/test_dl_sig
+cc -I components/devlink test/test_dl_valid.c components/devlink/dl_valid.c -o /tmp/test_dl_valid && /tmp/test_dl_valid
+cc -I components/devlink test/test_dl_evfmt.c components/devlink/dl_evfmt.c -o /tmp/test_dl_evfmt && /tmp/test_dl_evfmt
+sh test/test_dl_cfgcheck.sh
 ```
 
 `test_s3ext` 还读 `test/vectors/s3ext.txt`（S3 扩展协议的共享测试向量，App 的 `:core` 测试读同一个文件）。

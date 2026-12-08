@@ -66,3 +66,15 @@ CONFIG_BOOTLOADER_COMPILER_OPTIMIZATION_PERF=y
 # 最低不能设 40：S3 的 flash/PSRAM 时钟和 CPU 同源，降到晶振 40 MHz 时要切低速模式，我们代码在 PSRAM 里跑。
 # 推送、LVGL 干活时各持一把 CPU_FREQ_MAX 锁（disp.c）
 CONFIG_PM_ENABLE=y
+
+# devlink（docs/devlink.md，2026-12-08）
+# 新固件启动后处于待验证状态：界面稳定 30 秒（重启前手机连着的还要 90 秒内重连）才确认，确认前崩溃重启 bootloader 自动回到旧固件
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# 崩溃时把 core dump 写进 coredump 分区（ELF 格式，Mac 端用对应固件的 ELF 解调用栈）；开机发现有就经手机上传，收到 cd_ack 才擦
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+# WiFi 和 lwIP 的缓冲尽量放 PSRAM：只在 OTA 时开 WiFi，内部 RAM 留给显示和蓝牙
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# WiFi 收发路径不放 IRAM：OTA 下载不在乎这点速度。IRAM 吃紧过一次（上面 LVGL 那条，链接失败），WiFi 一链进来就要省
+# CONFIG_ESP_WIFI_IRAM_OPT is not set
+# CONFIG_ESP_WIFI_RX_IRAM_OPT is not set

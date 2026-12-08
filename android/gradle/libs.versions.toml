@@ -11,6 +11,8 @@ coreKtx = "1.15.0"
 lifecycle = "2.8.7"
 # 高德导航 + 3D 地图 + 定位 + 搜索合包，和 OpenRide 同一版（本机 gradle 缓存里有）
 amap = "11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1"
+# devlink 中转的 MQTT 客户端（docs/devlink.md 第 3 节）：纯 Java，还在维护（Paho Java 2020 年后没发过版）
+hivemqMqtt = "1.4.2"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -23,6 +25,7 @@ compose-ui = { module = "androidx.compose.ui:ui" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+hivemq-mqtt = { module = "com.hivemq:hivemq-mqtt-client", version.ref = "hivemqMqtt" }
 amap-navi = { module = "com.amap.api:navi-3dmap-location-search", version.ref = "amap" }
 
 [plugins]

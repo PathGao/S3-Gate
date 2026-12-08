@@ -6,6 +6,17 @@ void ble_start(void);
 // 给手机发一条 TX 通知（MotoNav 协议第 3 节）。没连上或没订阅时什么也不做。任何任务都能调。
 // 发出去返回 true（没连、没订阅、通知缓冲满返回 false）
 bool ble_phone_send(const char *msg);
+// devlink 用（docs/devlink.md 第 1 节），任何任务都能调：
+// 发二进制通知（长度按 n，不看 0 结尾），返回值同 ble_phone_send
+#include <stddef.h>
+#include <stdint.h>
+bool ble_phone_bin(const uint8_t *p, size_t n);
+// 手机连着且订阅了 TX 时返回 ATT MTU，否则 0（0 = 现在发不了）
+int ble_phone_mtu(void);
+// 手机连接的 RSSI，没连或读不到返回 false
+bool ble_phone_rssi(int *rssi);
+// 最近一次收到 'M' 大块数据的时间（esp_timer 毫秒），0 = 没收到过
+int64_t ble_phone_bulk_ms(void);
 #include <stdint.h>
 // 手机改了 k 类（S3_SB_CSC/HR/PWR）的绑定，mac = NULL 是解绑。回报 G,B。只在 NimBLE 主机任务里调
 void ble_sensor_bind(int k, const uint8_t *mac);

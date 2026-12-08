@@ -1,0 +1,12 @@
+# S3-Gate devlink 的 MQTT 权限。mac = Mac 上的 bridge/MCP，app = 安卓 App。
+# 没列出来的主题一律不许读写。
+
+user mac
+topic read s3g/+/up
+topic read s3g/+/app
+topic write s3g/+/down
+
+user app
+topic write s3g/+/up
+topic write s3g/+/app
+topic read s3g/+/down

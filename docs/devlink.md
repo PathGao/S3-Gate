@@ -1,0 +1,133 @@
+# devlink：现场调试回传
+
+核对日期：2026-12-08。状态：开发中（分支 `devlink`）。
+
+圆屏在车上实测时，把日志、指标、崩溃转储、按键标记和语音送到 Mac 上的 agent；agent 改完代码，把新固件推回圆屏。全程不插 USB，不经过任何 Claude App。
+
+原则：用户只管骑车。发现问题、记录、修复、烧录都自动完成，不要求用户按键或确认。骑行中自动重启、丢掉当前行程数据是可以接受的（用户 2026-12-08 决定）。
+
+## 链路
+
+```
+ 圆屏 S3-Gate                       安卓 App（已有）             VPS（公网）             Mac
+┌──────────────────┐   BLE 通知    ┌──────────────┐  MQTT/TLS  ┌──────────┐  MQTT/TLS ┌──────────────────────┐
+│ components/devlink│ ───0x01帧───▶ │ 原样转发字节   │ ─────────▶ │ mosquitto │ ────────▶ │ bridge → SQLite       │
+│  日志环形缓冲       │              │              │            │          │           │ MCP server（Claude Code）│
+│  指标 / 事件 / 语音 │ ◀──#DL,json── │ 下行命令       │ ◀───────── │          │ ◀──────── │ push_ota / 发命令       │
+│  崩溃转储          │   BLE 写      └──────────────┘            │ HTTP 固件目录│ ◀─scp──── │                        │
+│  OTA（安静时刻切换）│ ───WiFi 连手机热点，HTTP 下载固件──────────▶ │          │           │                        │
+└──────────────────┘                                          └──────────┘           └──────────────────────┘
+```
+
+- 小数据（日志、指标、事件、语音、崩溃转储）走现有 BLE 连接，由 App 转发。不开 WiFi，不和地图帧抢射频。
+- OTA 固件走 WiFi：只在收到 OTA 命令时打开 WiFi，连手机热点，从 VPS 下载，校验后关掉 WiFi。WiFi 和 BLE 共用射频，同时开时各分一半时间（乐鑫 coexist 文档），所以骑行中不开。
+- MCP server 在 Mac 上，VPS 只做中转。设备和 Mac 都在 NAT 后面，只能都主动连 VPS。
+
+## 1. BLE 上行帧（圆屏 → App）
+
+走现有 NUS TX 通知。文字通知（`G,…`、`U,1`、`K,…`）首字节都是可打印字符；devlink 帧首字节固定 `0x01`，App 按首字节区分。
+
+```
+0x01 | type u8 | seq u16 LE | payload（≤ MTU-3-4 字节）
+```
+
+`seq` 按 type 各自从 0 递增、回绕；接收端靠它发现丢帧。
+
+| type | 名字 | payload |
+|---|---|---|
+| 1 | LOG | UTF-8 文本。第一行 `#L <first_seq> <lost>`，后面每行 `<ms>\t<日志行>`。ms 是开机毫秒，`lost` 是缓冲覆盖掉没发出去的条数 |
+| 2 | METRIC | JSON，每 5 秒一条：`{"t":ms,"up":s,"heap":B,"heap_min":B,"psram":B,"cpu":%,"spd":kmh,"mode":"moto","phone":1,"rssi":-60,"fw":"<elf sha 前 16 位>"}`。拿不到的键不写 |
+| 3 | EVENT | JSON，见下面的事件表 |
+| 4 | AUDIO | `mark_id u32 LE | off u32 LE | 数据`。8 kHz、单声道、G.711 μ-law，每字节一个样本 |
+| 5 | AUDIO_END | JSON `{"id":N,"bytes":B,"rate":8000,"fmt":"ulaw"}` |
+| 6 | CORE | `off u32 LE | 数据`。数据是 coredump 分区从头开始的 `bytes` 字节原样（`esp_core_dump_image_get` 给的地址和长度）：24 字节头（`data_len`、`version`、`tasks_num`、`tcb_sz`、`mem_segs_num`、`chip_rev`，各 u32 LE；`data_len` 等于总长 `bytes`，`version` 是 0x0102 = ELF + CRC32）+ ELF + 对齐填充 + 末尾 4 字节 CRC32。不是裸 ELF：ELF 从偏移 24 开始，`esp-coredump` 要用 `--core-format raw` 读 |
+| 7 | CORE_END | JSON `{"bytes":B,"fw":"<elf sha 前 16 位>"}` |
+
+EVENT：
+
+| ev | 字段 | 什么时候 |
+|---|---|---|
+| `boot` | `reset`、`fw`（elf sha 前 16 位）、`ota_state`、`part`；回滚后多 `rollback`（原因）；OTA 后第一次开机多 `sid` | 每次开机。`sid` 是切过去的那次 OTA 会话号（NVS 里记的），新固件待验证的第一次开机、以及被回滚后旧固件的那次开机才带 |
+| `ota` | `st`、`sid`，另按 `st` 带：`recv` 带 `pct`；`retry` 带 `reason`、`try`；`abort` 带 `reason`；`selftest_err` 带 `step`（`mark` 或 `rollback`）、`err`（esp_err 名字） | `st` 取 `recv`、`ready`、`applied`、`retry`、`abort`、`selftest_err`。每条都带当前 OTA 会话的 `sid`，接收端按它对会话，不按「设备最新一轮」猜 |
+| `valid` | OTA 后第一次开机时带 `sid` | 新固件自检通过、确认写成功以后 |
+| `ack` / `reject` | `op`；`reject` 带 `reason`；`op` 是 `ota` 的 `reject` 带 `sid` | 每条命令回一个 |
+| `auto_mark` | `id`、`t`、`why`（`panic`、`int_wdt`、`task_wdt`、`wdt`、`log_errors`、`heap_low`、`phone_drop_moving`） | 自动标记 |
+| `mark` | `id`、`t` | 人打的标记 |
+| `voice` | `id`、`bytes`、`ms` | 录音结束 |
+| `coredump` | `bytes` | 开机发现崩溃转储 |
+
+`applied` 发出后设备马上重启：重启前先把事件环同步发给手机（最多等约 1 秒），连着手机时它会在重启前送出。
+
+限流：devlink 总发送不超过约 4 KB/s（LOG、METRIC、EVENT 优先；AUDIO、CORE 在 App 发着地图块时让路）。发不出（没连手机）时日志留在环形缓冲里，连上以后补发；缓冲覆盖了就在 `#L` 行里报 `lost`。
+
+接收端要处理的几种情况：
+
+- 标记打开优先窗口时，LOG 帧会不按 seq 顺序到，按 `#L` 的 first_seq 排序。first_seq 和各 type 的 seq 每次开机都从 0 开始，接收端靠 seq 回到 0 判断重启。
+- 手机重连后，AUDIO 和 CORE 从偏移 0 重发，按 off 去重。
+- 单条 EVENT 或 METRIC 比一帧还长时直接跳过。
+
+## 2. BLE 下行命令（App → 圆屏）
+
+走现有 NUS RX 写入，文字命令 `#DL,<json>`。json 必须是对象。单条不超过 MTU，超了 App 拒发；ota 命令带上签名约 300 字节，所以 MTU 至少要 310 左右。圆屏没连着时 App 直接丢掉命令，不排队。
+
+| op | 字段 | 圆屏行为 |
+|---|---|---|
+| `mark` | 无 | 同按一下 BOOT 键：打标记 |
+| `logs` | `level`（0–5），可选 `tag` | `esp_log_level_set` |
+| `reboot` | 无 | 等到安静时刻（见 4 节）再执行 |
+| `wifi` | `ssid`、`pass` | 存 NVS（命名空间 `devlink`），OTA 时用 |
+| `ota` | `url`（只收 `http://`）、`size`、`sha256`（64 位十六进制）、`sid`（数字或全数字字符串）、`sig`（64 位十六进制，见下） | 先核签名，不对 reject `sig`。再开 WiFi → HTTP 下载到空闲 OTA 分区 → 核对 sha256 → 关 WiFi → 等安静时刻自动切换。失败退避重试，最多 3 次 |
+| `ota_cancel` | 无 | 放弃 |
+| `cd_ack` | 无 | Mac 确认收到崩溃转储，圆屏擦掉 coredump 分区 |
+
+圆屏对每条命令回一个 EVENT `{"ev":"ack","op":…}` 或 `{"ev":"reject",…}`。
+
+ota 命令的签名。NUS 写入不要求配对加密，附近任何手机都能写，所以 ota 命令必须带 Mac 签的 `sig`：
+
+- `sig` = HMAC-SHA256(key, `"<sid>|<size>|<sha256>|<url>"`) 的小写十六进制。`sid`、`size` 写成十进制数字（不补零，`sid` 在命令里写成字符串也按数字拼），`sha256` 写成小写十六进制，`url` 原样。例：`7|123456|0011…eeff|http://h/fw.bin`。
+- key 是 32 字节原始二进制，放仓库外：环境变量 `DEVLINK_OTA_KEY_FILE`，默认 `~/.s3gate-devlink/ota.key`。生成：`head -c 32 /dev/urandom > ~/.s3gate-devlink/ota.key && chmod 600 ~/.s3gate-devlink/ota.key`。固件构建时读这个文件生成 `build/esp-idf/devlink/ota_key/dl_ota_key.h`（不进 git），文件不存在时构建报错；关掉 `CONFIG_DEVLINK` 时不需要。Mac 端用同一个文件签名。换 key 要重新烧固件。
+- 缺 `sig` 或格式不对、签名对不上都 reject `sig`。固件比较签名用常数时间。
+
+## 3. MQTT（App ↔ VPS ↔ Mac）
+
+`<id>` 是圆屏蓝牙名后缀（`S3-Gate-XXXX` 的 `XXXX`）。
+
+| 主题 | 方向 | 内容 |
+|---|---|---|
+| `s3g/<id>/up` | App → Mac | BLE 帧原样（含 `0x01` 首字节），QoS 1 |
+| `s3g/<id>/down` | Mac → App | 下行命令的 JSON（不带 `#DL,`），QoS 1。App 加上前缀写给圆屏 |
+| `s3g/<id>/app` | App → Mac | 保留消息 `{"online":1,"ble":1,"t":unix}`；遗嘱消息 `{"online":0}` |
+
+App 的 MQTT client id 是 `s3g-app-<id>`。没网时把上行帧落盘排队（最多 1 万帧），有网后按顺序补发。每帧记着它来自哪台仪表（收到时连着的那台），补发到那台的 `s3g/<id>/up`，不管补发时绑的是哪台；旧版本落盘、没记仪表的帧启动时丢掉，计入丢帧数。Mac 端 bridge 用持久会话（clean_session=false）订阅，Mac 离线期间的消息留在 broker 上。
+
+## 4. OTA
+
+- 分区：`ota_0`、`ota_1` 各 8 MB，`otadata`，`coredump` 256 KB，`storage` 8 MB（现在没人用）。第一次要 USB 刷，之后都走 OTA。
+- 开 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`，崩溃转储开 `CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH` 和 `CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF`。这几项只在 `sdkconfig.defaults` 里，ESP-IDF 会保留已有 `sdkconfig` 的旧值，所以 `CONFIG_DEVLINK=y` 而实际生效的 `sdkconfig` 没开时编译直接报错（`components/devlink/dl_cfgcheck.h`）。修法：删掉 `sdkconfig` 重新生成，或 `tools/idf.sh menuconfig` 打开。
+- 新固件启动后处于待验证状态，两条都过才 `esp_ota_mark_app_valid_cancel_rollback()` 并发 EVENT `valid`：界面起来后稳定跑满 30 秒；重启前手机连着的话，90 秒内手机重新连上。开机 120 秒还没通过（比如手机连上了但界面一直不稳）就主动回滚，不会一直待验证。崩溃重启时 bootloader 自动回到旧固件。下次开机的 `boot` 事件写明原因：`no_phone_90s`、`selftest_timeout`、`mark_failed`、`boot_failed`（没跑到自检就重启了）。
+- 写确认失败时不报 `valid`，发 `{"ev":"ota","st":"selftest_err","step":"mark",…}`，下一秒重试，连续 3 次失败就回滚。回滚接口失败返回时发 `step":"rollback"` 的 `selftest_err`，下一秒重试，连续 3 次失败就直接重启（待验证的固件不确认就重启，bootloader 会退回旧固件）。判定逻辑在 `components/devlink/dl_valid.c`。
+- 自动切换，不要人确认。下载校验完以后等「安静时刻」：导航中离路口 ≥ 500 米、没有弹出层（来电、配对）、3 秒内没碰屏。满足就设启动分区并重启。
+- devlink 发起的重启（OTA、reboot 命令）跳过主页 3 秒倒数，直接进上次的表盘。
+- 固件文件放 VPS 的 HTTP 目录，文件名是 sha256。HTTP 不加密，完整性靠 sha256：sha256 经 MQTT（TLS）和 BLE 送到圆屏，下载完逐字节核对，不对就丢弃。sha256 和地址是不是 Mac 发的，靠 ota 命令的 `sig`（第 2 节）。
+- 失败（热点连不上、HTTP 错、长度或 sha256 不对、卡住 30 秒）分别隔 20、40、60 秒重试，每次发 `st:"retry"`，第 4 次失败发 abort。NVS 里没存热点时直接 reject `no wifi`。
+- 回滚后旧固件的 boot 事件带 `rollback` 字段（例如 `no_phone_90s`）和那次 OTA 的 `sid`。
+- WiFi 连手机热点。热点要一直开着：用户在手机上一次性关掉「无设备连接时自动关闭热点」，之后不再操作。
+
+## 5. BOOT 键（GPIO0）
+
+可选，不按也不影响自动闭环。S3-Gate 现有手势全在触屏和电源键上，BOOT 键没被占用。
+
+- 短按：打标记（截取前 60 秒日志并立刻上传）。
+- 按住 ≥ 0.6 秒：录音，松开结束，最长 30 秒。录音期间屏幕顶上显示「● 录音 N 秒」。麦克风和音乐频谱共用，录音时频谱让路。语音转写的文字作为用户的口头需求交给 autopilot。
+
+设备自己也会打标记（`auto_mark`）：开机原因是 panic 或看门狗、10 秒内错误日志超过阈值、内部堆最低值低于阈值、骑行中手机断开。
+
+## 6. Mac 端
+
+`tools/devlink/`：
+
+- `bridge`：订阅 `s3g/+/up` 和 `s3g/+/app`，写 `~/.s3gate-devlink/devlink.sqlite`；语音转 WAV，有 `whisper-cli` 就转文字挂到标记上；崩溃转储（coredump 分区原始数据，`esp_coredump --core-format raw`）用对应固件的 ELF 解析成调用栈。OTA 事件按 `sid` 对会话，没有 `sid` 才取设备最新的会话。同一 type 先判重复再判重启：seq=0 且内容和上一帧相同是重投，不算新开机。语音声明超过 300000 字节、转储声明超过 256 KB 整段丢弃并记 `_oversize` 事件。标记、崩溃、OTA 状态变化各打一行到标准输出，给 Claude Code 的 Monitor 唤醒用。
+- `mcp`：stdio MCP server，读同一个 SQLite。工具：`status`、`logs`、`metrics`、`events`、`marks`、`coredumps`、`send`（下行命令，不发 `ota`）、`push_ota`（上传固件、登记 ELF、发带 `sig` 的 `ota` 命令，固件只能经它推）。
+- `gate`：主机测试（README「电脑上跑算法测试」代码块里全部 `cc -I ` 命令）+ 固件构建，再核对构建出来的 `sdkconfig.h` 里回滚和 flash 崩溃转储是开着的。
+- `autopilot`：收到崩溃、auto_mark、语音转写、回滚事件就开一轮：在专用 worktree 里用 `claude -p` 诊断、修改、跑测试、构建、commit、`push_ota`。护栏写在代码里：测试或构建不过不推送；每小时最多 4 次 OTA；从上次成功推送到候选 commit 的完整差异不许碰 gate 会执行或读取的路径（测试、构建入口和配置、README、`tools/devlink/`）；没推出去的 commit 存补丁后退回上次成功推送；同一崩溃修完又出现 2 次或新固件被回滚 2 次就熔断，等人处理。每轮记进 `~/.s3gate-devlink/journal.md`。
+- 配置：`~/.s3gate-devlink/config.toml`（broker 地址、账号、CA、VPS 的 ssh 主机名和固件目录、HTTP 地址）；OTA 签名密钥 `~/.s3gate-devlink/ota.key`（32 字节，固件构建读同一个文件）。

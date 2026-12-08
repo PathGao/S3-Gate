@@ -19,6 +19,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "music_mic.h"
+#include "devlink.h"
 #include <math.h>
 
 static const char *TAG = "s3gate";
@@ -134,6 +135,9 @@ void app_main(void)
     ESP_ERROR_CHECK(disp_init());
     sys_init();
     ble_start();
+    // devlink（现场调试回传）：放在 ble_start 之后（发帧要用蓝牙）、app_init 之前（日志钩子越早装越好，
+    // 开机快进标记要在 app_init 问之前读好）。界面什么时候算起来由它自己看，不靠调用位置
+    devlink_start();
     obd_start();   // 汽车模式直连 OBD 接头（演示模式下不启动）
 #if CONFIG_S3GATE_DEMO
     demo_start();

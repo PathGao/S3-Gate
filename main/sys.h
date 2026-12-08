@@ -7,6 +7,8 @@
 // 亮度、音量、自动熄屏时长（存 NVS 的 "sys" 命名空间）、提示音。
 // 电量和充电状态每 2 秒写进 ride_state（sys_* 字段）。
 
+// lwIP（devlink 的 OTA 用 WiFi 时链进来）有个同名的 sys_init，链接冲突。改名只在这一行，sys.c、main.c 照旧写 sys_init
+#define sys_init s3_sys_init
 void sys_init(void);   // disp_init 之后调用（I2C 总线由显示驱动先建好）
 
 // 电源键：短按、长按（约 1.5 秒）。取走一个事件，没有返回 SYS_KEY_NONE。

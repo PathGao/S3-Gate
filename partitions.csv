@@ -1,5 +1,10 @@
-# Name,   Type, SubType, Offset,  Size
-nvs,      data, nvs,     0x9000,  0x6000,
-phy_init, data, phy,     0xf000,  0x1000,
-factory,  app,  factory, ,        8M,
-storage,  data, spiffs,  ,        8M,
+# Name,   Type, SubType,  Offset,    Size
+# devlink（docs/devlink.md 第 4 节）：factory 换成 ota_0/ota_1 各 8 MB，加 otadata 和 coredump。
+# nvs 偏移和大小不变（里面有用户设置）。storage 没人用，挪到后面。换这张表要 USB 整刷一次（bootloader + 分区表 + otadata + 应用）。
+nvs,      data, nvs,      0x9000,    0x6000,
+phy_init, data, phy,      0xf000,    0x1000,
+otadata,  data, ota,      0x10000,   0x2000,
+ota_0,    app,  ota_0,    0x20000,   8M,
+ota_1,    app,  ota_1,    0x820000,  8M,
+coredump, data, coredump, 0x1020000, 256K,
+storage,  data, spiffs,   0x1060000, 8M,

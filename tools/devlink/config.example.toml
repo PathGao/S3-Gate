@@ -1,0 +1,63 @@
+# S3-Gate devlink 的 Mac 端配置。复制到 ~/.s3gate-devlink/config.toml 再改。
+# 相对路径相对 [paths] home（默认 ~/.s3gate-devlink）。
+
+[paths]
+# home = "~/.s3gate-devlink"
+# db = "devlink.sqlite"        # bridge 写、MCP 读
+# audio = "audio"              # 语音 WAV
+# cores = "cores"              # 崩溃转储原文
+# elf = "elf"                  # push_ota 登记的 ELF，文件名 = ELF sha256 前 16 位
+
+[broker]
+host = "vps.example.com"       # VPS 的域名或 IP，要和服务器证书里的名字一致
+port = 8883
+username = "mac"
+password = "从 VPS 上 /etc/mosquitto/s3g/creds.txt 抄"
+ca = "ca.crt"                  # vps/gen-certs.sh 生成的 CA 证书；留空 = 不用 TLS（只在本机测试用）
+client_id = "s3g-mac-bridge"   # bridge 的持久会话靠它认人，别改来改去
+
+[ota]
+upload_target = "vps:/srv/s3g-fw"          # scp 目标 host:目录（host 用 ~/.ssh/config 里的别名）；不带冒号 = 本地目录
+http_base = "http://vps.example.com:8780"  # 圆屏下载 URL 前缀，后面拼 sha256
+build_dir = "~/Documents/Code_Projects/S3-Gate/build"
+verify_http = true             # 上传后 HEAD 一下 URL 核对长度
+max_per_hour = 4               # 限速：一小时内最多推几次
+# key = "ota.key"              # OTA 签名密钥（32 字节原始二进制，固件构建读同一个文件），默认 <home>/ota.key
+
+[whisper]
+cli = "whisper-cli"            # brew install whisper-cpp
+model = "models/ggml-small.bin"
+lang = "zh"
+
+[coredump]
+# 不填就按 tools/idf.sh 的约定在 ../DivelinkOS/.cache 里找
+# python = "/Users/you/Documents/Code_Projects/DivelinkOS/.cache/idf-tools/python_env/idf5.5_py3.9_env/bin/python"
+# gdb = ".../xtensa-esp32s3-elf-gdb"
+chip = "esp32s3"
+
+[status]
+online_window_s = 20           # 这么多秒内收到过上行帧算设备在线（METRIC 每 5 秒一条）
+
+[gate]
+# devlink-gate 在仓库根目录下跑这两条。test_cmd 默认读 README 里「电脑上跑算法测试」那组 cc 命令
+# test_cmd = "bash <tools/devlink>/autopilot/host_tests.sh"
+build_cmd = "tools/idf.sh build"
+build_dir = "build"
+timeout_s = 1800
+
+[autopilot]
+repo = "~/Documents/Code_Projects/S3-Gate"          # 主仓库，worktree 从它开
+worktree = "~/Documents/Code_Projects/S3-Gate-devlink-auto"
+branch = "devlink-auto"
+base = "main"                  # 分支第一次创建时从这里分出；之后只前进
+device = ""                    # 只有一台设备时可不填
+claude_cmd = ["claude"]        # 测试时换成假脚本
+model = ""                     # 留空用 claude 默认模型
+max_budget_usd = 5             # 每轮花费上限
+timeout_s = 3600               # 每轮最长时间
+poll_s = 5
+# autopilot 的 commit 不许碰的路径。内置一组（tools/devlink/、README.md、test/、tools/idf.sh、CMakeLists.txt、
+# components/*/CMakeLists.txt、sdkconfig.defaults、partitions.csv），这里只能往上加
+# protected_paths = []
+crash_repeat_limit = 2         # 同一崩溃签名修复后又出现几次就熔断
+rollback_limit = 2             # 新固件被回滚几次就熔断

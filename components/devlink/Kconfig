@@ -1,0 +1,39 @@
+menu "devlink 现场调试回传"
+
+config DEVLINK
+    bool "devlink：日志、指标、崩溃转储经手机上传，OTA 自动更新"
+    default y
+    help
+        关掉时组件不编译，devlink.h 里的接口都是空函数（docs/devlink.md）。
+
+config DEVLINK_LOG_RING_KB
+    int "日志环形缓冲（KB，放 PSRAM）"
+    depends on DEVLINK
+    range 16 1024
+    default 256
+
+config DEVLINK_AUTO_ERR_N
+    int "自动标记：窗口内 ESP_LOGE 超过这么多条"
+    depends on DEVLINK
+    range 1 1000
+    default 20
+
+config DEVLINK_AUTO_ERR_WIN_S
+    int "自动标记：错误计数窗口（秒）"
+    depends on DEVLINK
+    range 1 60
+    default 10
+
+config DEVLINK_AUTO_HEAP_MIN_KB
+    int "自动标记：内部堆历史最低低于这么多 KB"
+    depends on DEVLINK
+    range 1 256
+    default 16
+
+config DEVLINK_AUTO_COOLDOWN_S
+    int "自动标记：同一原因至少隔这么多秒"
+    depends on DEVLINK
+    range 10 3600
+    default 60
+
+endmenu

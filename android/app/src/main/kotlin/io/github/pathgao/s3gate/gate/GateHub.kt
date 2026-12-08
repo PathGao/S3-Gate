@@ -117,6 +117,7 @@ object GateHub {
         io.github.pathgao.s3gate.ride.RideHub.init(ctx)
         io.github.pathgao.s3gate.phone.PhoneHub.init(ctx)
         io.github.pathgao.s3gate.phone.MusicSpectrum.init(ctx)
+        io.github.pathgao.s3gate.devlink.DevlinkHub.init(ctx)
         val p = prefs()
         _bound.value = p.getString(KEY_ADDR, null)?.let { BoundGate(it, p.getString(KEY_NAME, null)) }
         if (_bound.value != null && canConnect()) GateService.start(ctx)
@@ -199,6 +200,9 @@ object GateHub {
     @Volatile internal var mtu = 23
     /** 现在的会话状态（[dispatcher] 里读，比 [state] 新） */
     internal val current: GateState get() = session.state
+
+    /** devlink 下行命令 `#DL,<json>`（已校验）：走文字道写给仪表。没连上返回 false */
+    suspend fun sendDevlink(text: String): Boolean = kotlinx.coroutines.withContext(dispatcher) { session.sendDevlink(text).also { publish() } }
 
     /** S5 选表盘：#SD，等 G,D */
     fun requestDial(m: Mode, index: Int) = act { session.requestDial(m, index, now()) }

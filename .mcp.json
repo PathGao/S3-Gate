@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "devlink": {
+      "command": "uv",
+      "args": ["run", "--project", "tools/devlink", "devlink-mcp"]
+    }
+  }
+}

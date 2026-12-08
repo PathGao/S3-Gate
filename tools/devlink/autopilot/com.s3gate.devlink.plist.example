@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- bridge 和 autopilot 常驻的 launchd 示例。只放在仓库里，没有安装。
+     用法见 tools/devlink/README.md「常驻」。REPO 换成仓库绝对路径。
+     这个文件起 bridge；autopilot 复制一份，Label 改成 com.s3gate.devlink-autopilot，
+     ProgramArguments 里的 devlink-bridge 改成 devlink-autopilot，日志文件名也改掉。 -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.s3gate.devlink-bridge</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/uv</string>
+    <string>run</string>
+    <string>--project</string>
+    <string>REPO/tools/devlink</string>
+    <string>devlink-bridge</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- launchd 的 PATH 很短：whisper-cli、git、claude、cc 都要找得到 -->
+    <key>PATH</key><string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/Users/USER/.s3gate-devlink/bridge.out</string>
+  <key>StandardErrorPath</key><string>/Users/USER/.s3gate-devlink/bridge.err</string>
+</dict>
+</plist>

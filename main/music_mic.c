@@ -9,6 +9,7 @@
 #include "disp.h"
 #include "music_spec.h"
 #include "ride_state.h"
+#include "devlink.h"
 
 static const char *TAG = "mic";
 
@@ -23,7 +24,7 @@ static const char *TAG = "mic";
 #define PRIO 2                 // 低于推屏（6）、map2 helper（7）、level/sys（4）
 #define STACK 3072
 
-// 声音只在这几块静态缓冲里，下一帧覆盖；不存、不发
+// 声音只在这几块静态缓冲里，下一帧覆盖；按住 BOOT 键录音时例外，见 music_mic.h
 static int16_t s_pcm[HOP];
 static float s_re[FFT_N], s_im[FFT_N], s_mag[FFT_N / 2 + 1];
 
@@ -53,7 +54,7 @@ static void mic_task(void *arg)
     uint32_t n_fr = 0, fft_us = 0, all_us = 0, max_us = 0;
     for (;;) {
         int64_t now = esp_timer_get_time() / 1000;
-        if (!need_mic(now)) {
+        if (!need_mic(now) && !devlink_mic_wanted()) {   // devlink 录音时也开麦
             if (open) {
                 esp_codec_dev_close(mic);   // 关 ES7210 和 I2S 接收通道
                 open = false;
@@ -87,6 +88,7 @@ static void mic_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
+        if (devlink_mic_feed(s_pcm, HOP)) continue;   // 录音中：这帧归录音，频谱让路
         now = esp_timer_get_time() / 1000;
         int64_t t0 = esp_timer_get_time();
         ms_fft_mag(s_pcm + HOP - FFT_N, FFT_N, s_re, s_im, s_mag);

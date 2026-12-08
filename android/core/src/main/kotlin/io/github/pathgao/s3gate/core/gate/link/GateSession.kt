@@ -385,6 +385,15 @@ class GateSession(
         kick()
     }
 
+    /**
+     * devlink 下行命令（docs/devlink.md 第 2 节）：`#DL,<json>` 走文字道。内容和长度由调用方校验过。
+     * 没连上返回 false（丢掉，不排队：Mac 那边靠圆屏的 ack 判断有没有到）
+     */
+    fun sendDevlink(text: String): Boolean {
+        if (!state.connected) return false
+        send(text); return true
+    }
+
     private fun extReady(): String? = when {
         state.phase == Phase.LEGACY -> "仪表固件太旧，不支持从手机改"
         state.phase != Phase.READY -> "仪表没连上"

@@ -15,7 +15,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.SystemClock
+import io.github.pathgao.s3gate.core.devlink.Devlink
 import io.github.pathgao.s3gate.core.gate.link.TransportEvent
+import io.github.pathgao.s3gate.devlink.DevlinkHub
 import io.github.pathgao.s3gate.gate.GatePort
 import io.github.pathgao.s3gate.gate.GateTransport
 import kotlinx.coroutines.CoroutineDispatcher
@@ -147,6 +149,15 @@ class BleGateTransport(
         }
     }
 
+    /**
+     * 通知分流（docs/devlink.md 第 1 节）：首字节 0x01 是 devlink 帧，原样交给中转，不进文字解析、不记协议日志；
+     * 其余照旧按 UTF-8 文字交给会话
+     */
+    private fun deliver(value: ByteArray) {
+        if (Devlink.isFrame(value)) DevlinkHub.up(value)
+        else scope.launch { port.onNotify(String(value, Charsets.UTF_8)) }
+    }
+
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             scope.launch {
@@ -172,14 +183,14 @@ class BleGateTransport(
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) = queue.complete(status)
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
-            if (c.uuid == TX) scope.launch { port.onNotify(String(value, Charsets.UTF_8)) }
+            if (c.uuid == TX) deliver(value)
         }
 
         @Deprecated("API 32 及以下")
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             if (Build.VERSION.SDK_INT < 33 && c.uuid == TX) {
                 @Suppress("DEPRECATION") val v = c.value.copyOf()
-                scope.launch { port.onNotify(String(v, Charsets.UTF_8)) }
+                deliver(v)
             }
         }
     }

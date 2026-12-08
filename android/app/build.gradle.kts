@@ -38,6 +38,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     testOptions { unitTests.isReturnDefaultValues = true }
+    // HiveMQ 客户端带的 Netty 各 jar 里有同名的元数据文件，打包时会冲突；App 用不到它们
+    packaging { resources { excludes += listOf("META-INF/INDEX.LIST", "META-INF/io.netty.versions.properties") } }
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
@@ -52,6 +54,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.coroutines.android)
     implementation(libs.amap.navi)
+    implementation(libs.hivemq.mqtt)
     // 假仪表（core 的 FakeGate）只进 debug 包（docs/phone-app-design.md 第 7 节）
     debugImplementation(testFixtures(project(":core")))
 

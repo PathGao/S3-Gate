@@ -1,0 +1,19 @@
+# S3-Gate 固件下载目录：只读静态 HTTP。由 setup.sh 安装到 /etc/systemd/system/。
+[Unit]
+Description=S3-Gate firmware static HTTP (read-only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=@DARKHTTPD@ /srv/s3g-fw --port @HTTP_PORT@ --no-listing --no-server-id
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadOnlyPaths=/srv/s3g-fw
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
