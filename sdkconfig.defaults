@@ -78,3 +78,7 @@ CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # WiFi 收发路径不放 IRAM：OTA 下载不在乎这点速度。IRAM 吃紧过一次（上面 LVGL 那条，链接失败），WiFi 一链进来就要省
 # CONFIG_ESP_WIFI_IRAM_OPT is not set
 # CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
+
+# 任务看门狗超时就重启（默认只打日志）。盯两个核的空闲任务和画屏任务（disp.c lvgl_task），超时 5 秒。
+# 画屏卡住时屏幕会定在最后一帧、连「数据中断」都画不出，骑行中宁可重启几秒再自动重连。
+CONFIG_ESP_TASK_WDT_PANIC=y
