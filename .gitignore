@@ -1,0 +1,37 @@
+build/
+.cache/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock.bak
+
+# 其他构建目录
+/build-*/
+
+# 中间图和误建目录
+/pi-stage/
+/--help/
+
+# 落选版本归档
+/archive/
+
+# 系统文件
+.DS_Store
+
+# 签名文件（android/.gitignore 只管 *.keystore）
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# 本地评审工具和它的记录，不公开
+/tools/review/
+/tools/compare.sh
+/tools/check_dial.sh
+/tools/dial_status.json
+/tools/archive_variants.json
+/tools/data_needs.json
+
+# 大字体源文件，从官方地址下载（见 tools/gen_fonts.sh 开头）
+/tools/fonts/NotoSansCJKsc-Medium.otf
+/tools/fonts/NotoSansSC-Bold.otf

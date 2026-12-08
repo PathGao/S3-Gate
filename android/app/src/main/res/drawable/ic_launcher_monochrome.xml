@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 logo.c logo_arms 换算：弧心 (5,-30)、外半径 39、线宽 18、99°..261°、圆头，三臂 120° 旋转；中心圆点 r=8。不旋转，缩放 0.423；整体平移 (-0.36,4.01)dp，让外接框中心落在画布正中（三臂外轮廓不对称，旋臂中心不在正中） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="53.644"
+        android:translateY="58.007"
+        android:scaleX="0.423"
+        android:scaleY="0.423">
+        <group android:rotation="0">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M-1.101,8.52 A39,39 0 0 1 -1.101,-68.52 A9,9 0 0 1 1.715,-50.741 A21,21 0 0 0 1.715,-9.259 A9,9 0 0 1 -1.101,8.52 Z" />
+        </group>
+        <group android:rotation="120">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M-1.101,8.52 A39,39 0 0 1 -1.101,-68.52 A9,9 0 0 1 1.715,-50.741 A21,21 0 0 0 1.715,-9.259 A9,9 0 0 1 -1.101,8.52 Z" />
+        </group>
+        <group android:rotation="240">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M-1.101,8.52 A39,39 0 0 1 -1.101,-68.52 A9,9 0 0 1 1.715,-50.741 A21,21 0 0 0 1.715,-9.259 A9,9 0 0 1 -1.101,8.52 Z" />
+        </group>
+        <path android:fillColor="#FFFFFFFF" android:pathData="M-8,0 A8,8 0 1 1 8,0 A8,8 0 1 1 -8,0 Z" />
+    </group>
+</vector>

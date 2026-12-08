@@ -1,0 +1,106 @@
+# S3 扩展协议共享测试向量（docs/phone-app-design.md 第 7 节）。
+# 固件 test/test_s3ext.c 和 App android/core 的 GateVectorsTest 读同一个文件，两边对不上就失败。
+#
+# 一行一条：方向|文本|期望
+#   方向 up   = 手机 → 仪表。仪表按「期望」解析；App 按「期望」编码，必须正好得到「文本」。
+#   方向 down = 仪表 → 手机。仪表按「期望」格式化，必须正好得到「文本」；App 按「期望」解析。
+#   期望 = 类型 + 空格分隔的 键=值。类型 none = 这条要被忽略（仪表不认 / App 当 Other）。
+#          类型 legacy = MotoNav 原命令，仪表不能当成扩展。
+# 只有一边能检查的行，另一边跳过（例如 G,M 的格式化在 s3link.c，不在纯 C 的 s3ext.c 里）。
+# 以 # 开头的行和空行跳过。文本里不能有 |。
+
+# ---- 手机 → 仪表 ----
+up|#SH,1,0.1.0|hello proto=1 app=0.1.0
+up|#SH,0,0.1.0|none
+up|#SM,0|mode mode=0
+up|#SM,2|mode mode=2
+up|#SM,3|none
+up|#SD,1,5|dial mode=1 dial=5
+up|#SD,1,-1|none
+up|#SP,2,3,1|pal mode=2 dial=3 pal=1
+up|#SP,0,10,10|pal mode=0 dial=10 pal=10
+up|#SP,3,0,0|none
+up|#SP,1,2|none
+up|#SP?|pal_query
+up|#SL,2,3,0,0811ff|dlist mode=2 total=3 off=0 hex=0811ff
+up|#SL,0,40,32,0001020304050607|dlist mode=0 total=40 off=32 hex=0001020304050607
+up|#SL,1,0|dlist mode=1 total=0 off=0 hex=
+up|#SL?|dlist_query
+up|#SL,1,2,1,0102|none
+up|#SL,1,2,0,0g|none
+up|#SL,3,1,0,00|none
+up|#SL,1,1,0,0|none
+up|#SK?|set_query
+up|#SK,br,80|set key=br val=80
+up|#SK,ftp,250|set key=ftp val=250
+up|#SK,dt,34/50:34/30/27/24/21/19/17/15/13/12/11|set key=dt val=34/50:34/30/27/24/21/19/17/15/13/12/11
+up|#SK,ftp|none
+up|#SU,13|sub mask=13
+up|#SR,1|reset item=1
+up|#SG,1234,9,12,5,87|gps alt_dm=1234 sats=9 hdop_x10=12 acc_m=5 asc_m=87
+up|#SG,-1,0,-1,-1,0|gps alt_dm=-1 sats=0 hdop_x10=-1 acc_m=-1 asc_m=0
+up|#CG,-35,2|grade x10=-35 q=2
+up|#CG,62,1|grade x10=62 q=1
+up|#CG,10,3|none
+# 爬坡（docs/free-climb.md 第 6 节）。一期（实时识别）不知道坡长：坡长和均坡填已爬部分，剩余三项和共 M 段是 -1
+up|#CS,2,3,1,-1,420,64,420,-1,-1,-1,0|climb st=2 pid=3 n=1 m=-1 len=420 avg_x10=64 done=420 left=-1 asc_left=-1 left_avg_x10=-1 to_start=0
+up|#CS,3,3,1,-1,610,67,610,-1,-1,-1,0|climb st=3 pid=3 n=1 m=-1 len=610 avg_x10=67 done=610 left=-1 asc_left=-1 left_avg_x10=-1 to_start=0
+up|#CS,2,3,1,2,1200,64,350,850,52,61,-1|climb st=2 pid=3 n=1 m=2 len=1200 avg_x10=64 done=350 left=850 asc_left=52 left_avg_x10=61 to_start=-1
+up|#CS,4,3,1,-1,420,64,420,-1,-1,-1,0|none
+up|#CP,3,4,0,25,1234,15,-3,20|profile pid=3 n=4 start=0 step=25 dm=1234/1249/1246/1266
+up|#CP,3,1,0,25,1234|none
+up|#CC|climb_clear
+up|#SB,hr,AA:BB:CC:DD:EE:FF|bind sb=hr mac=AA:BB:CC:DD:EE:FF
+up|#SB,csc|bind sb=csc mac=
+up|#SB?|bind_query
+up|#SB,foo|none
+up|#SU,0|sub mask=0
+# 通知（第 6.3 节）：编号 1–255，App 代码，标志位 0 静音；#SN,0 收起
+up|#SN,7,1,0|note id=7 app=1 flags=0
+up|#SN,255,5,1|note id=255 app=5 flags=1
+up|#SN,0|note_clear
+up|#SN,7,1|none
+up|#SN,256,1,0|none
+
+# 环岛（协议 2.17）：旋向 1 逆时针 2 顺时针，出口转角 -180..180（不知道出口就不带）；#SC,0 不是环岛
+up|#SC,1,-90|ring ring=1 exit=-90
+up|#SC,2,180|ring ring=2 exit=180
+up|#SC,1|ring ring=1
+up|#SC,0|ring ring=0
+up|#SC,0,90|none
+up|#SC,1,181|none
+up|#v,32|legacy
+up|#TM,1796500000,480|legacy
+up|#n,1|legacy
+
+# ---- 仪表 → 手机 ----
+down|G,H,1,0.4.0,1,3,0,12,fc0ef,15/8/62|hello proto=1 fw=0.4.0 mode=1 dials=3/0/12 caps=fc0ef counts=15/8/62
+down|G,M,2|mode mode=2
+down|G,M,3|none
+down|G,D,1,7|dial mode=1 dial=7
+down|G,P,2,5,1|pal mode=2 dial=5 pal=1
+down|G,P,0,10,10|pal mode=0 dial=10 pal=10
+down|G,PE|pal_end
+down|G,DL,2,1,3,0,0811ff|dlist mode=2 custom=1 total=3 off=0 hex=0811ff
+down|G,DL,0,0,40,32,0001020304050607|dlist mode=0 custom=0 total=40 off=32 hex=0001020304050607
+down|G,DLE|dlist_end
+down|G,MS,25099,0,0,466,466,222,233,256,125,c8ecff,1a4578,88cc66,66bbee,c8ecff,ff3399,000000,90ccff,8,0,4,1|mapstyle tok=25099 x=0 y=0 w=466 h=466 clip=222 cx=233 cy=256 mpx100=125 col=c8ecff/1a4578/88cc66/66bbee off=c8ecff route=ff3399 edge=000000 passed=90ccff rw=8 ew=0 pw=4 flags=1 gtok=7351
+down|G,MS,3601,0,0,466,320,0,233,250,120,5e6dc6,ffffff,40a060,3050a0,5e6dc6,ffffff,202040,ffffff,12,2,12,2|mapstyle tok=3601 x=0 y=0 w=466 h=320 clip=0 cx=233 cy=250 mpx100=120 col=5e6dc6/ffffff/40a060/3050a0 off=5e6dc6 route=ffffff edge=202040 passed=ffffff rw=12 ew=2 pw=12 flags=2 gtok=30405
+down|G,MS,0|mapstyle tok=0
+down|G,K,br,80|set key=br val=80
+down|G,K,slp,0|set key=slp val=0
+down|G,K,dt,34/50:34/30/27/24/21/19/17/15/13/12/11|set key=dt val=34/50:34/30/27/24/21/19/17/15/13/12/11
+down|G,K,dt,|set key=dt val=
+down|G,KE|set_end
+down|G,B,hr,AA:BB:CC:DD:EE:FF,2|bind sb=hr mac=AA:BB:CC:DD:EE:FF state=2
+down|G,B,csc,,0|bind sb=csc mac= state=0
+down|G,B,pwr,01:02:03:04:05:06,3|bind sb=pwr mac=01:02:03:04:05:06 state=3
+down|G,BE|bind_end
+down|G,R,1|reset item=1
+down|D,1234|wheel m=1234
+down|G,LR,5000,284,2,12346,3723,423,86,150,245,48|lr t=5000 kmh_x10=284 src=2 dist_m=12346 ride_s=3723 max_x10=423 cad=86 hr=150 pwr=245 bal=48
+down|G,LR,1,-1,0,0,0,0,-1,-1,-1,-1|lr t=1 kmh_x10=-1 src=0 dist_m=0 ride_s=0 max_x10=0 cad=-1 hr=-1 pwr=-1 bal=-1
+down|G,LG,9,-1,-23,50|lg t=9 lean_x10=-1 lat_x100=-23 lon_x100=50
+down|V,76,0,1,3950|batt pct=76 chg=0 usb=1 mv=3950
+down|V,-1,1,1,-1|batt pct=-1 chg=1 usb=1 mv=-1
+down|V,120,0,0,3900|none
