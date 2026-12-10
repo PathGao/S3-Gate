@@ -195,8 +195,9 @@ static int find_map(void)
 
 static void script(void *arg)
 {
-    wait_ms(6000);   // 开机主页倒数 3 秒后进表盘
+    wait_ms(6000);   // 等开机稳定；开机停在主页，直接进上次的表盘
     int home = locked(app_perf_current);
+    open_code(home);
     ESP_LOGI(TAG, "start, dial code %d, internal free %u (largest %u), psram free %u", home,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));

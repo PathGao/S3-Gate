@@ -7,8 +7,6 @@
 // ---- 主页 ----
 // cur_mode：当前模式，它的图标外面画一圈环；-1 = 第一次开机，还没有当前模式，不画环
 void menu_home_create(lv_obj_t *parent, int cur_mode);
-// 开机倒数：环走到 permille（0..1000），名字那行写「secs 秒后进入摩托」；secs < 0 = 不倒数（环画满、只写名字）
-void menu_home_countdown(int permille, int secs);
 // 点在 (x, y) 选的是哪个模式：整屏按标志的三条旋臂分成三块扇形
 int menu_home_hit(int x, int y);
 

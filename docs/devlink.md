@@ -129,7 +129,7 @@ App 的 MQTT client id 是 `s3g-app-<id>`。没网时把上行帧落盘排队（
 - 写确认失败时不报 `valid`，发 `{"ev":"ota","st":"selftest_err","step":"mark",…}`，下一秒重试，连续 3 次失败就回滚。回滚接口失败返回时发 `step":"rollback"` 的 `selftest_err`，下一秒重试，连续 3 次失败就直接重启（待验证的固件不确认就重启，bootloader 会退回旧固件）。
 - 救命代码只能由人审核后手动推送：OTA 下载和切换、签名验证、自检判定、帧编解码、命令解析（`components/devlink/` 的 `dl_ota*`、`dl_sig*`、`dl_valid*`、`dl_frame*`、`dl_cmd*`、`dl_evfmt*`、`devlink.c`、`Kconfig`），以及 `main/ble.c` 里 devlink 的分流。autopilot 改了这些推不出去（第 6 节）。
 - 自动切换，不要人确认。下载校验完以后等「安静时刻」：导航中离路口 ≥ 500 米、没有弹出层（来电、配对）、3 秒内没碰屏；还要 Mac 在线（上一条）。都满足就设启动分区并重启。
-- devlink 发起的重启（OTA、reboot 命令）跳过主页 3 秒倒数，直接进上次的表盘。
+- devlink 发起的重启（OTA、reboot 命令）不停在开机主页，直接进上次的表盘。
 - 固件文件放 VPS 的 HTTP 目录，文件名是 sha256。HTTP 不加密，完整性靠 sha256：sha256 经 MQTT（TLS）和 BLE 送到圆屏，下载完逐字节核对，不对就丢弃。sha256 和地址是不是 Mac 发的，靠 ota 命令的 `sig`（第 2 节）。
 - 失败（热点连不上、HTTP 错、长度或 sha256 不对、卡住 30 秒）分别隔 20、40、60 秒重试，每次发 `st:"retry"`，第 4 次失败发 abort。NVS 里没存热点时直接 reject `no wifi`。
 - 回滚后旧固件的 boot 事件带 `rollback` 字段（例如 `no_e2e_ack`）和那次 OTA 的 `sid`。

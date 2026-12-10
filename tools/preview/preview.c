@@ -1125,17 +1125,16 @@ static int render_menu(const char *out, const char *only)
     char path[512];
     int count = 0;
     lv_obj_t *scr = lv_screen_active();
-    struct { const char *name; int mode, secs, permille; } homes[] = {
-        {"home_boot_moto", 0, 2, 333},   // 开机倒数还剩 2 秒
-        {"home_first", -1, -1, 0},        // 第一次开机，没存过模式
-        {"home_car", 2, -1, 0},           // 从选择页长按回来
+    struct { const char *name; int mode; } homes[] = {
+        {"home_moto", 0},    // 开机，上次是摩托
+        {"home_first", -1},  // 第一次开机，没存过模式
+        {"home_car", 2},     // 从选择页长按回来
     };
     for (size_t i = 0; i < sizeof homes / sizeof homes[0]; i++) {
         lv_obj_t *box = lv_obj_create(scr);
         lv_obj_remove_style_all(box);
         lv_obj_set_size(box, W, W);
         menu_home_create(box, homes[i].mode);
-        menu_home_countdown(homes[i].permille, homes[i].secs);
         render();
         snprintf(path, sizeof path, "%s/menu_%s.png", out, homes[i].name);
         write_png(path);

@@ -55,10 +55,9 @@ static int64_t s_menu_ms;        // 菜单里最近一次操作；10 秒没碰�
 static bool s_req_home;          // 快捷面板请求回主页（app_request_home）
 static int s_req_pick = -2;      // 表盘请求开选择页（app_request_picker），-2 = 没有
 #define MENU_IDLE_MS 10000
-// 开机（docs/operation-logic.md 2.1）：主页倒数 3 秒，不碰就进上次的表盘；第一次开机（NVS 没存过模式）停在主页等选
-#define BOOT_MS 3000
-static int64_t s_boot_ms;        // 主页倒数开始的时间，0 = 不在倒数
-static bool s_first;             // 第一次开机、还没选过模式：菜单不超时，选择页超时或长按回主页
+// 开机（docs/operation-logic.md 2.1）：停在主页等用户选车型，不自动进表盘
+static bool s_wait;              // 开机后还没进过表盘：菜单不超时进表盘，选择页超时回主页
+static bool s_first;             // NVS 没存过模式：主页不标当前模式，选了才存
 
 // 爬坡自动切页（docs/free-climb.md 4.9）：坡起点切到 bike_climb，登顶 10 秒后或爬坡结束切回原表盘；
 // 让开菜单和刚碰过的屏幕，手动操作过这段坡就不再切（autopage.c，docs/operation-logic.md 第 7 节）
@@ -334,7 +333,7 @@ static void apply_requests(const ride_state_t *s)
         }
         s3link_report_dial(m, m == s_app ? s_dial : load_dial(m));
     }
-    // 手机上明确操作过模式、表盘：菜单开着（含开机倒数）也关掉，按手机的来（P4）
+    // 手机上明确操作过模式、表盘：菜单开着（含开机主页）也关掉，按手机的来（P4）
     if (s_layer != LAYER_DIAL && (s->req_mode >= 0 || s->req_dial >= 0)) {
         if (s_first) mode_save((ride_mode_t)s_app);   // 第一次开机由手机定了模式，也算选过
         s_first = false;
@@ -431,13 +430,9 @@ static void tick(lv_timer_t *t)
             s_dial = s_home;
             show();
         }
-    } else if (s_boot_ms) {
-        int64_t el = uk_now_ms - s_boot_ms;   // 开机倒数：环走一圈，名字后面 3、2、1
-        if (el >= BOOT_MS) show();
-        else menu_home_countdown((int)(el * 1000 / BOOT_MS), (int)((BOOT_MS - el + 999) / 1000));
     } else if (uk_now_ms - s_menu_ms >= MENU_IDLE_MS) {
-        // 菜单 10 秒没碰：回进菜单之前的表盘，模式、表盘都不变。第一次开机没得回，选择页退回主页等着
-        if (!s_first) show();
+        // 菜单 10 秒没碰：回进菜单之前的表盘，模式、表盘都不变。开机后还没进过表盘就没得回，选择页退回主页等着
+        if (!s_wait) show();
         else if (s_layer == LAYER_PICK) open_home();
     }
 
@@ -497,7 +492,6 @@ static void ui_fn(ride_state_t *s, void *ctx)
 static void new_box(void)
 {
     if (s_layer == LAYER_PICK) pal_flush();   // 离开选择页（进表盘、回主页、超时）：选择页里换过的配色这时才存
-    s_boot_ms = 0;
     if (s_cur && s_cur->destroy) s_cur->destroy();
     s_cur = NULL;
     if (s_box) lv_obj_delete(s_box);
@@ -513,6 +507,7 @@ static void show(void)
 {
     new_box();
     s_layer = LAYER_DIAL;
+    s_wait = false;
     s_cur = g_apps[s_app].dials[s_dial];
     if (s_cur->side == DIAL_MAIN) s_home = s_dial;
     s_side_ms = uk_now_ms;
@@ -552,7 +547,6 @@ static void open_home(void)
     s_layer = LAYER_HOME;
     s_menu_ms = esp_timer_get_time() / 1000;
     menu_home_create(s_box, s_first ? -1 : s_app);
-    menu_home_countdown(1000, -1);
 }
 
 // 某个模式的选择页停在哪：当前模式停在当前主表盘（在侧页上就是来侧页之前那个），别的模式停在它上次的表盘
@@ -821,10 +815,6 @@ static void on_touch(lv_event_t *e)
         s_p0 = s_p1 = p;
         if (s_layer != LAYER_DIAL) s_menu_ms = now;
         if (s_layer == LAYER_PICK) menu_pick_press();
-        if (s_boot_ms) {   // 碰了主页：停止倒数，等用户点
-            s_boot_ms = 0;
-            menu_home_countdown(1000, -1);
-        }
     } else if (code == LV_EVENT_PRESSING) {
         s_p1 = p;
         if (s_sw.on && !s_sw.anim) swipe_move(p.x - s_p0.x, now);
@@ -920,22 +910,21 @@ void app_init(void)
         break;
     }
     s_activity_ms = esp_timer_get_time() / 1000;
-    // 开机先出主页：存过模式就倒数 3 秒后进上次的表盘，没存过就停在主页等选
-    open_home();
-    if (!s_first) {
-        s_boot_ms = s_menu_ms;
-        // devlink 发起的重启（OTA、reboot 命令）和崩溃、看门狗、欠压重启：起点放到负数（0 表示不在倒数），
-        // 下面 tick 第一拍就到点进表盘。重启不是人开的机，不该再走一遍开机页
-        esp_reset_reason_t rr = esp_reset_reason();
-        bool crash = rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT || rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT ||
-                     rr == ESP_RST_BROWNOUT;
-        if (crash) ESP_LOGW(TAG, "异常重启（复位原因 %d）：直接回表盘", rr);
-        if (devlink_quick_boot() || crash) s_boot_ms = -BOOT_MS;
-        menu_home_countdown(0, BOOT_MS / 1000);
-    }
     s_told_mode = s_app;   // 开机还没进表盘：先不回报，进表盘（show）时再报；G,H 里本来就带模式和表盘
     s_told_dial = s_dial;
-    ride_state_update(ui_fn, NULL);   // 蓝牙按 ui_mode 连设备：倒数期间就按上次的模式连
+    // 开机先出主页，停着等用户点车型。devlink 发起的重启（OTA、reboot 命令）和崩溃、看门狗、欠压重启
+    // 不是人开的机，存过模式就直接回上次的表盘
+    esp_reset_reason_t rr = esp_reset_reason();
+    bool crash = rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT || rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT ||
+                 rr == ESP_RST_BROWNOUT;
+    if (crash) ESP_LOGW(TAG, "异常重启（复位原因 %d）", rr);
+    if (!s_first && (devlink_quick_boot() || crash)) {
+        show();
+    } else {
+        s_wait = true;
+        open_home();
+    }
+    ride_state_update(ui_fn, NULL);   // 蓝牙按 ui_mode 连设备：停在主页时就按上次的模式连
     tick(NULL);
     lv_timer_create(tick, 100, NULL);
 }

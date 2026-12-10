@@ -13,15 +13,12 @@
 #include <string.h>
 
 // ---- 主页 ----
-// 标志放大 1.4 倍画在中间偏上，下面一行当前模式（开机倒数时写「3 秒后进入摩托」），再一行提示
+// 标志放大 1.4 倍画在中间偏上，下面一行当前模式，再一行提示
 #define HOME_K   1400
 #define HOME_Y   205              // 旋臂中心
 #define RING_R   62               // 当前模式图标外圈
 #define HOME_NAME_Y 346
 #define HOME_HINT_Y 386
-
-static lv_obj_t *s_ring, *s_name;
-static int s_home_mode;
 
 static void home_draw(lv_event_t *e)
 {
@@ -32,29 +29,19 @@ static void home_draw(lv_event_t *e)
 
 void menu_home_create(lv_obj_t *parent, int cur_mode)
 {
-    s_home_mode = cur_mode;
     lv_obj_t *bg = uk_box(parent, UK_W, UK_W, 0, 0x000000, 0, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_add_event_cb(bg, home_draw, LV_EVENT_DRAW_MAIN, NULL);
-    s_ring = NULL;
     if (cur_mode >= 0 && cur_mode < g_app_count) {
         int dx, dy;
         logo_icon(cur_mode, HOME_K, &dx, &dy);
-        s_ring = uk_arc(parent, RING_R, 5, 270, 360, 0x333333, g_apps[cur_mode].color);
-        lv_obj_set_style_arc_rounded(s_ring, true, LV_PART_INDICATOR);
-        lv_obj_align(s_ring, LV_ALIGN_CENTER, dx, HOME_Y - UK_C + dy);
-        uk_arc_set(s_ring, 1000);
+        lv_obj_t *ring = uk_arc(parent, RING_R, 5, 270, 360, 0x333333, g_apps[cur_mode].color);
+        lv_obj_set_style_arc_rounded(ring, true, LV_PART_INDICATOR);
+        lv_obj_align(ring, LV_ALIGN_CENTER, dx, HOME_Y - UK_C + dy);
+        uk_arc_set(ring, 1000);
     }
-    s_name = uk_label(parent, &font_cnb_24, 0xFFFFFF, LV_ALIGN_TOP_MID, 0, HOME_NAME_Y);
-    lv_label_set_text(s_name, cur_mode >= 0 && cur_mode < g_app_count ? g_apps[cur_mode].name : "S3-Gate");
+    lv_obj_t *name = uk_label(parent, &font_cnb_24, 0xFFFFFF, LV_ALIGN_TOP_MID, 0, HOME_NAME_Y);
+    lv_label_set_text(name, cur_mode >= 0 && cur_mode < g_app_count ? g_apps[cur_mode].name : "S3-Gate");
     lv_label_set_text(uk_label(parent, &font_cn_20, 0x8A8F94, LV_ALIGN_TOP_MID, 0, HOME_HINT_Y), "点一种车");
-}
-
-void menu_home_countdown(int permille, int secs)
-{
-    if (s_ring) uk_arc_set(s_ring, secs < 0 ? 1000 : LV_CLAMP(0, permille, 1000));
-    if (s_home_mode < 0 || s_home_mode >= g_app_count) return;
-    if (secs < 0) uk_text(s_name, "%s", g_apps[s_home_mode].name);
-    else uk_text(s_name, "%d 秒后进入%s", secs, g_apps[s_home_mode].name);
 }
 
 int menu_home_hit(int x, int y) { return logo_hit(x - UK_C, y - HOME_Y); }

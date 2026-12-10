@@ -12,7 +12,7 @@
 void devlink_start(void);
 // ble.c 收到 "#DL," 开头的写入时调（n 不含前缀）。只拷进队列，在 devlink 任务里解析执行
 void devlink_on_cmd(const char *json, size_t n);
-// 这次开机是 devlink 发起的重启（OTA 切换、reboot 命令、自检回滚）：app.c 跳过主页 3 秒倒数
+// 这次开机是 devlink 发起的重启（OTA 切换、reboot 命令、自检回滚）：app.c 不停在开机主页，直接回上次的表盘
 bool devlink_quick_boot(void);
 // 麦克风钩子（music_mic.c 的任务里调）：要录音时返回 true，任务就开麦
 bool devlink_mic_wanted(void);

@@ -15,7 +15,7 @@ void dl_ota_event(uint32_t sid, const char *st);
 void dl_ota_eventf(uint32_t sid, const char *st, const char *extfmt, ...) __attribute__((format(printf, 3, 4)));
 // 把事件环里排着的事件同步发出去，直到发完或过了 max_ms（没连手机就立刻返回）。只能在 devlink 任务里调，重启前用
 void dl_flush_events(int max_ms);
-// devlink 发起的重启：在 NVS 留快进标记（下次开机跳过主页倒数）和「重启前手机连着没」，
+// devlink 发起的重启：在 NVS 留快进标记（下次开机不停在主页）和「重启前手机连着没」，
 // ota_label 非 NULL 时记下要切去的分区和会话号 sid（新固件自检、旧固件认出回滚、boot 事件带 sid 用）。不重启，调用方接着重启
 void dl_before_restart(const char *ota_label, uint32_t sid);
 
